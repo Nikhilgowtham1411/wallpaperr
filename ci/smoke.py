@@ -1,5 +1,5 @@
 """Seeds two test photos with cut-outs, drives the app on an emulator and saves screenshots."""
-import os, re, subprocess, sys, time
+import math, os, re, subprocess, sys, time
 from PIL import Image, ImageDraw
 
 PKG = "com.nikhil.tiltwall"
@@ -69,6 +69,17 @@ adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
 time.sleep(4)
 adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
 shot("5_lock")
+def tilt(degrees, name):
+    x, y = 9.81 * math.sin(math.radians(degrees)), 9.81 * math.cos(math.radians(degrees))
+    adb("emu", "sensor", "set", "acceleration", f"{x:.2f}:{y:.2f}:0")
+    shot(name)
+
+tilt(0, "5a_level")
+tilt(14, "5b_half_tilt")
+tilt(35, "5c_left_tilt_next")
+tilt(0, "5d_level_stays")
+tilt(-35, "5e_right_tilt_back")
+tilt(0, "5f_level")
 top = adb("shell", "dumpsys", "activity", "activities")
 for line in top.splitlines():
     if "ResumedActivity" in line: print(line)
