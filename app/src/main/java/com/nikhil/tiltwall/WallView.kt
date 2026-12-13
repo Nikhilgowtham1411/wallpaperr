@@ -42,7 +42,7 @@ class WallView(context: Context, val store: Store) : View(context) {
         guide.pathEffect = null
         guide.textAlign = Paint.Align.CENTER
         guide.textSize = w * 0.032f
-        canvas.drawText("phone clock ikkada vastundi", w / 2, h * 0.215f, guide)
+        canvas.drawText("phone clock ikkada vastundi", w / 2, h * 0.095f, guide)
     }
 
     override fun onAttachedToWindow() {
