@@ -33,7 +33,6 @@ def push(local, name):
 
 adb("install", "-r", "TiltWall.apk")
 adb("logcat", "-c")
-adb("shell", "appops", "set", PKG, "SYSTEM_ALERT_WINDOW", "allow")
 adb("shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed")
 adb("shell", "run-as", PKG, "mkdir", "-p", "files", "shared_prefs")
 for name, sky, body in [("a", (130, 170, 120), (30, 30, 40)), ("b", (200, 150, 120), (150, 30, 60))]:
@@ -52,52 +51,64 @@ with open("prefs.xml", "w") as f:
 adb("push", "prefs.xml", "/data/local/tmp/prefs.xml")
 adb("shell", "run-as", PKG, "cp", "/data/local/tmp/prefs.xml", "shared_prefs/tiltwall.xml")
 
-adb("shell", "am", "start", "-W", "-n", f"{PKG}/.MainActivity")
-shot("1_main")
-tap("Edit &amp; Apply")
-shot("2_edit_photo")
-tap("Clock")
-shot("3_edit_clock")
-tap("Style")
-tap("Outline")
-shot("4_outline")
-tap("Fill")
-tap("✓ Apply")
-adb("shell", "input", "keyevent", "KEYCODE_HOME")
-adb("shell", "locksettings", "set-pin", "1234")
-adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
-time.sleep(4)
-adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
-shot("5_lock")
+Image.new("RGB", (1080, 2280), (40, 60, 160)).save("home.jpg")
+push("home.jpg", "home.jpg")
+
+def tap_any(*labels):
+    adb("shell", "uiautomator", "dump", "/sdcard/ui.xml", check=False)
+    xml = adb("shell", "cat", "/sdcard/ui.xml", check=False).lower()
+    for label in labels:
+        for node in re.findall(r"<node [^>]*>", xml):
+            if f'text="{label}"' in node or f'content-desc="{label}"' in node:
+                x1, y1, x2, y2 = map(int, re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node).groups())
+                adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+                time.sleep(3)
+                return True
+    return False
+
 def tilt(degrees, name):
     x, y = 9.81 * math.sin(math.radians(degrees)), 9.81 * math.cos(math.radians(degrees))
     adb("emu", "sensor", "set", "acceleration", f"{x:.2f}:{y:.2f}:0")
     shot(name)
 
-tilt(0, "5a_level")
-tilt(14, "5b_half_tilt")
-tilt(35, "5c_left_tilt_next")
-tilt(0, "5d_level_stays")
-tilt(-35, "5e_right_tilt_back")
-tilt(0, "5f_level")
-top = adb("shell", "dumpsys", "activity", "activities")
-for line in top.splitlines():
-    if "ResumedActivity" in line: print(line)
-for line in adb("logcat", "-d").splitlines():
-    if re.search(r"LockActivity|LockService|USER_PRESENT", line): print(line[:300])
-lock_shown = bool(re.search(r"ResumedActivity.*LockActivity", top))
-adb("shell", "input", "swipe", "540", "1900", "540", "300", "200")
-shot("6_after_swipe")
+adb("shell", "am", "start", "-W", "-n", f"{PKG}/.MainActivity")
+shot("1_photos")
+tap("Clock")
+shot("2_clock")
+tap("Style")
+shot("3_style")
+tap("Home")
+shot("4_home_tab")
+tap("Set wallpaper")
+shot("5_system_preview")
+if not tap_any("set wallpaper"):
+    sys.exit("no system Set wallpaper button")
+shot("6_chooser")
+tap_any("home screen and lock screen", "home and lock screen", "home and lock screens")
+adb("shell", "input", "keyevent", "KEYCODE_HOME")
+shot("7_home")
+adb("shell", "locksettings", "set-pin", "1234")
+adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
+time.sleep(4)
+adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+tilt(0, "8_lock")
+tilt(30, "9_lock_left_tilt")
+tilt(0, "10_lock_level")
+tilt(-30, "11_lock_right_tilt")
+tilt(0, "12_lock_level")
+adb("shell", "wm", "dismiss-keyguard")
+time.sleep(1)
 adb("shell", "input", "text", "1234")
 adb("shell", "input", "keyevent", "KEYCODE_ENTER")
-shot("7_unlocked")
-
+shot("13_unlocked_home")
+info = adb("shell", "dumpsys", "wallpaper")
 log = adb("logcat", "-d")
 with open("shots/logcat.txt", "w") as f:
     f.write(log)
 if "FATAL EXCEPTION" in log:
     print(log[log.index("FATAL EXCEPTION"):][:4000])
     sys.exit("app crashed")
-print("lock screen shown:", lock_shown)
-if not lock_shown:
-    sys.exit("lock screen did not appear")
+active = "TiltWallpaperService" in info
+print("live wallpaper active:", active)
+if not active:
+    sys.exit("live wallpaper not set")

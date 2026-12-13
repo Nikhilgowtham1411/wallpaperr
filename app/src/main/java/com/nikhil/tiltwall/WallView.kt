@@ -5,30 +5,45 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Canvas
+import android.graphics.DashPathEffect
+import android.graphics.Paint
 import android.view.View
-import kotlin.math.abs
 
-/** The lock screen picture, used by both the editor and the lock screen so they match. */
+/** Live preview of the lock picture inside the app. */
 class WallView(context: Context, val store: Store) : View(context) {
-    private val renderer = Renderer(context, store)
-    private var progress = 0f
+    val renderer = Renderer(context, store)
+    private val change = PhotoChange(store) { invalidate() }
+    var showHome = false
+    var showClockGuide = false
+    private val guide = Paint(Paint.ANTI_ALIAS_FLAG)
     private val tick = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, i: Intent?) = invalidate()
     }
 
-    fun tilt(step: Int, value: Float) {
-        if (step != 0) {
-            // The photo that was blending in is now fully shown.
-            store.step(step)
-            progress = 0f
-            invalidate()
-        } else if (abs(value - progress) > 0.01f || (value == 0f && progress != 0f)) {
-            progress = value
-            invalidate()
-        }
+    fun step(delta: Int) = change.step(delta)
+    fun stopChange() = change.stop()
+
+    override fun onDraw(canvas: Canvas) {
+        if (showHome) return renderer.drawHome(canvas, width, height)
+        change.draw(renderer, canvas, width, height)
+        if (showClockGuide) drawGuide(canvas)
     }
 
-    override fun onDraw(canvas: Canvas) = renderer.draw(canvas, width, height, progress)
+    /** Marks roughly where most phones draw their own lock clock, so ours can be kept clear of it. */
+    private fun drawGuide(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        guide.color = 0xAAFFFFFF.toInt()
+        guide.style = Paint.Style.STROKE
+        guide.strokeWidth = w * 0.004f
+        guide.pathEffect = DashPathEffect(floatArrayOf(w * 0.02f, w * 0.015f), 0f)
+        canvas.drawRoundRect(w * 0.08f, h * 0.07f, w * 0.92f, h * 0.22f, w * 0.03f, w * 0.03f, guide)
+        guide.style = Paint.Style.FILL
+        guide.pathEffect = null
+        guide.textAlign = Paint.Align.CENTER
+        guide.textSize = w * 0.032f
+        canvas.drawText("phone clock ikkada vastundi", w / 2, h * 0.215f, guide)
+    }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
@@ -36,6 +51,7 @@ class WallView(context: Context, val store: Store) : View(context) {
     }
 
     override fun onDetachedFromWindow() {
+        change.stop()
         context.unregisterReceiver(tick)
         super.onDetachedFromWindow()
     }

@@ -1,7 +1,6 @@
 package com.nikhil.tiltwall
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.cos
 import kotlin.math.sin
@@ -17,30 +16,25 @@ class TiltDetectorTest {
     @Test fun leftTiltStepsOnceUntilLevelAgain() {
         val d = TiltDetector()
         assertEquals(emptyList<Int>(), d.hold(0.0))
-        assertEquals(listOf(1), d.hold(35.0))
-        assertEquals(emptyList<Int>(), d.hold(35.0))
+        assertEquals(listOf(1), d.hold(30.0))
+        assertEquals(emptyList<Int>(), d.hold(30.0))
         d.hold(0.0)
-        assertEquals(listOf(1), d.hold(35.0))
+        assertEquals(listOf(1), d.hold(30.0))
     }
 
     @Test fun rightTiltStepsBack() {
         val d = TiltDetector()
         d.hold(0.0)
-        assertEquals(listOf(-1), d.hold(-35.0))
+        assertEquals(listOf(-1), d.hold(-30.0))
     }
 
-    @Test fun partialTiltBlendsAndFallsBack() {
+    @Test fun smallWobbleDoesNothing() {
         val d = TiltDetector()
         d.hold(0.0)
-        assertEquals(emptyList<Int>(), d.hold(13.0))
-        assertEquals(0.5f, d.progress, 0.02f)
-        d.hold(-13.0)
-        assertTrue(d.progress < -0.4f)
-        d.hold(0.0)
-        assertEquals(0f, d.progress, 0f)
+        assertEquals(emptyList<Int>(), d.hold(11.0) + d.hold(-11.0))
     }
 
     @Test fun startingTiltedDoesNothing() {
-        assertEquals(emptyList<Int>(), TiltDetector().hold(35.0))
+        assertEquals(emptyList<Int>(), TiltDetector().hold(30.0))
     }
 }

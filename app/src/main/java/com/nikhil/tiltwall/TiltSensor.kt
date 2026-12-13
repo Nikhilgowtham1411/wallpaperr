@@ -7,7 +7,7 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 
 /** Listens only between start() and stop(), so the sensor is off while the screen is not visible. */
-class TiltSensor(context: Context, private val onTilt: (step: Int, progress: Float) -> Unit) : SensorEventListener {
+class TiltSensor(context: Context, private val onStep: (Int) -> Unit) : SensorEventListener {
     private val manager = context.getSystemService(SensorManager::class.java)
     // TYPE_GRAVITY fuses the gyroscope where the phone has one.
     private val sensor = manager.getDefaultSensor(Sensor.TYPE_GRAVITY)
@@ -29,7 +29,7 @@ class TiltSensor(context: Context, private val onTilt: (step: Int, progress: Flo
 
     override fun onSensorChanged(e: SensorEvent) {
         val step = detector.feed(e.values[0], e.values[1], e.values[2])
-        onTilt(step, detector.progress)
+        if (step != 0) onStep(step)
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}

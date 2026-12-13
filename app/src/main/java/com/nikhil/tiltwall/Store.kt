@@ -26,12 +26,12 @@ class Store(private val context: Context) {
     var showClock by BoolPref("clock", true)
     var showDate by BoolPref("date", true)
     var depth by BoolPref("depth", true)
-    var lockMode by BoolPref("lockMode", false)
-    var threshold by FloatPref("threshold", 22f)
+    var transition by IntPref("transition", 0)
+    var threshold by FloatPref("threshold", 16f)
 
     // One clock for all photos, so it stays still while the photos change behind it.
     var clockX by FloatPref("cx", 0.5f)
-    var clockY by FloatPref("cy", 0.30f)
+    var clockY by FloatPref("cy", 0.42f)
     var clockSize by FloatPref("cs", 0.34f)
     var clockStretch by FloatPref("stretch", 1.5f)
 
@@ -44,6 +44,21 @@ class Store(private val context: Context) {
 
     fun photo(id: String) = File(context.filesDir, "photo_$id.jpg")
     fun cutout(id: String) = File(context.filesDir, "cut_$id.png")
+
+    val homePhoto get() = File(context.filesDir, "home.jpg")
+
+    /** The home screen picture: the one chosen for it, otherwise the first lock photo. */
+    fun homeSource(): File? = homePhoto.takeIf { it.exists() } ?: ids.firstOrNull()?.let { photo(it) }
+
+    fun setHomePhoto(uri: Uri): Boolean = try {
+        val bmp = decode(context, uri, MAX_SIDE)
+        homePhoto.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+        true
+    } catch (e: Exception) {
+        false
+    }
+
+    fun clearHomePhoto() { homePhoto.delete() }
 
     fun step(delta: Int) {
         val n = ids.size

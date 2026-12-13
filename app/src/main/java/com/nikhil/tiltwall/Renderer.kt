@@ -23,6 +23,8 @@ class Renderer(private val context: Context, private val store: Store) {
     private class Layers(val photo: Bitmap, val cutout: Bitmap?, val stamp: Long)
 
     private val cache = LruCache<String, Layers>(Store.MAX_PHOTOS)
+    private var home: Layers? = null
+    private var homePath = ""
     private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private val matrix = Matrix()
@@ -49,33 +51,57 @@ class Renderer(private val context: Context, private val store: Store) {
         return Layers(photo, cutBitmap, stamp).also { cache.put(id, it) }
     }
 
-    /** progress -1..1 blends towards the previous or next photo while the phone is tilted. */
-    fun draw(canvas: Canvas, w: Int, h: Int, progress: Float) {
+    /**
+     * The lock picture. While a change is running, [from] is the photo being left and [t] goes 0..1;
+     * [direction] is +1 for next and -1 for previous.
+     */
+    fun draw(canvas: Canvas, w: Int, h: Int, from: String? = null, t: Float = 1f, direction: Int = 1) {
         canvas.drawColor(Color.BLACK)
-        val ids = store.ids
-        if (ids.isEmpty()) {
+        val id = store.ids.getOrNull(store.current)
+        if (id == null) {
             drawClock(canvas, w, h)
             return
         }
-        val id = ids[store.current]
-        val other = if (ids.size > 1 && progress != 0f)
-            ids[Math.floorMod(store.current + if (progress > 0) 1 else -1, ids.size)] else null
-        val mix = if (other == null) 0f else kotlin.math.abs(progress).coerceAtMost(1f)
-
-        drawLayer(canvas, w, h, id, false, 1f)
-        if (other != null) drawLayer(canvas, w, h, other, false, mix)
-        drawClock(canvas, w, h)
-        if (store.depth) {
-            drawLayer(canvas, w, h, id, true, 1f - mix)
-            if (other != null) drawLayer(canvas, w, h, other, true, mix)
+        if (from == null || t >= 1f) {
+            scene(canvas, w, h, id, 1f, 0f)
+            return
         }
+        val kind = TRANSITIONS[store.transition.coerceIn(0, TRANSITIONS.size - 1)]
+        val slide = if (kind == "Slide") w.toFloat() * direction else 0f
+        scene(canvas, w, h, from, 1f, -slide * t)
+        // Each scene is composed whole and then faded, so the clock never shows through the subject.
+        val alpha = if (kind == "Slide") 255 else (t * 255).toInt()
+        val save = canvas.saveLayerAlpha(if (kind == "Slide") slide * (1 - t) else 0f, 0f,
+            if (kind == "Slide") slide * (1 - t) + w else w.toFloat(), h.toFloat(), alpha)
+        scene(canvas, w, h, id, if (kind == "Zoom") 1f + 0.12f * (1 - t) else 1f, slide * (1 - t))
+        canvas.restoreToCount(save)
     }
 
-    private fun drawLayer(canvas: Canvas, w: Int, h: Int, id: String, cut: Boolean, alpha: Float) {
+    fun drawHome(canvas: Canvas, w: Int, h: Int) {
+        canvas.drawColor(Color.BLACK)
+        val file = store.homeSource() ?: return
+        val stamp = file.lastModified()
+        val cached = home?.takeIf { it.stamp == stamp && homePath == file.path }
+        val l = cached ?: BitmapFactory.decodeFile(file.path)?.let { Layers(it, null, stamp) } ?: return
+        home = l
+        homePath = file.path
+        val scale = maxOf(w.toFloat() / l.photo.width, h.toFloat() / l.photo.height)
+        matrix.setScale(scale, scale)
+        matrix.postTranslate((w - l.photo.width * scale) / 2, (h - l.photo.height * scale) / 2)
+        bitmapPaint.alpha = 255
+        canvas.drawBitmap(l.photo, matrix, bitmapPaint)
+    }
+
+    private fun scene(canvas: Canvas, w: Int, h: Int, id: String, scale: Float, shift: Float) {
+        photo(canvas, w, h, id, false, scale, shift)
+        drawClock(canvas, w, h)
+        if (store.depth) photo(canvas, w, h, id, true, scale, shift)
+    }
+
+    private fun photo(canvas: Canvas, w: Int, h: Int, id: String, cut: Boolean, grow: Float, shift: Float) {
         val l = layers(id) ?: return
         val bitmap = (if (cut) l.cutout else l.photo) ?: return
-        val zoom = store.zoom(id)
-        val scale = maxOf(w.toFloat() / l.photo.width, h.toFloat() / l.photo.height) * zoom
+        val scale = maxOf(w.toFloat() / l.photo.width, h.toFloat() / l.photo.height) * store.zoom(id)
         val dw = l.photo.width * scale
         val dh = l.photo.height * scale
         // Offsets are clamped so the photo always covers the screen.
@@ -83,9 +109,13 @@ class Renderer(private val context: Context, private val store: Store) {
         val y = ((h - dh) / 2 + store.offsetY(id) * h).coerceIn(h - dh, 0f)
         matrix.setScale(dw / bitmap.width, dh / bitmap.height)
         matrix.postTranslate(x, y)
-        bitmapPaint.alpha = (alpha * 255).toInt()
+        matrix.postScale(grow, grow, w / 2f, h / 2f)
+        matrix.postTranslate(shift, 0f)
+        bitmapPaint.alpha = 255
         canvas.drawBitmap(bitmap, matrix, bitmapPaint)
     }
+
+    fun typeface(index: Int): Typeface = face(index)
 
     private fun format(pattern: String) = SimpleDateFormat(pattern, Locale.getDefault()).format(Date())
 
@@ -147,6 +177,7 @@ class Renderer(private val context: Context, private val store: Store) {
             Font("Serif", "Playfair.ttf", 700), Font("Round", "Righteous.ttf"), Font("Retro", "Monoton.ttf"),
             Font("Script", "Lobster.ttf"), Font("Cursive", "Pacifico.ttf"), Font("Tech", "Orbitron.ttf", 700),
             Font("Wide", "Audiowide.ttf"))
+        val TRANSITIONS = listOf("Zoom", "Fade", "Slide")
         val STYLES = listOf("Fill", "Shadow", "Outline", "Glass", "Neon", "Gradient")
     }
 }

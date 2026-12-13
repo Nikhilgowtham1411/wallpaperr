@@ -1,113 +1,280 @@
 package com.nikhil.tiltwall
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.WallpaperManager
+import android.content.ComponentName
 import android.content.Intent
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.net.Uri
+import android.graphics.Color
 import android.os.Bundle
-import android.provider.Settings
-import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.widget.Button
-import android.widget.HorizontalScrollView
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import android.view.View
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import java.io.File
+import kotlin.math.abs
 
+/** One screen: the lock picture full size, with a tabbed sheet of controls over the bottom. */
 class MainActivity : Activity() {
     private lateinit var store: Store
-    private lateinit var strip: LinearLayout
-    private lateinit var status: TextView
-    private lateinit var lockState: TextView
+    private lateinit var view: WallView
+    private lateinit var sensor: TiltSensor
+    private lateinit var sheet: LinearLayout
+    private lateinit var tabs: LinearLayout
+    private lateinit var body: LinearLayout
+    private lateinit var top: LinearLayout
+    private lateinit var setButton: TextView
+    private var tab = 0
+    private var message = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = Store(this)
-        val column = LinearLayout(this).apply {
+        view = WallView(this, store)
+        sensor = TiltSensor(this) { if (tab != HOME) view.step(it) }
+
+        val root = FrameLayout(this)
+        root.addView(view, FrameLayout.LayoutParams(-1, -1))
+
+        top = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(30), dp(12), 0)
+        }
+        top.addView(TextView(this).apply {
+            text = "TiltWall"
+            textSize = 17f
+            setTextColor(Color.WHITE)
+            setShadowLayer(8f, 0f, 0f, Color.BLACK)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        setButton = Ui.chip(this, "Set wallpaper", true) { setWallpaper() }
+        top.addView(setButton)
+        root.addView(top, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+
+        sheet = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(32))
+            setPadding(dp(16), dp(12), dp(16), dp(18))
+            val r = dp(24).toFloat()
+            background = Ui.shape(Ui.PANEL, r).apply { cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f) }
         }
+        tabs = LinearLayout(this)
+        body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        sheet.addView(tabs)
+        sheet.addView(body)
+        root.addView(sheet, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
 
-        column.addView(title("Lock screen photos (2-4)"))
-        strip = LinearLayout(this)
-        column.addView(HorizontalScrollView(this).apply { addView(strip) })
-        status = label("")
-        column.addView(status)
-        column.addView(button("+ Photos add") { pick(PICK_LOCK, true) })
-        column.addView(button("Depth retry (clock subject venaka raakapothe)") { segment() })
+        setContentView(root)
+        gestures()
+        show(PHOTOS)
+    }
 
-        column.addView(title("Lock screen"))
-        column.addView(button("Edit & Apply (photo position, clock, font, style)") {
-            if (store.ids.isEmpty()) toast("Mundu photos add cheyyi")
-            else startActivity(Intent(this, EditActivity::class.java))
+    private fun show(index: Int) {
+        tab = index
+        view.showHome = index == HOME
+        view.showClockGuide = index == CLOCK
+        tabs.removeAllViews()
+        listOf("Photos", "Clock", "Style", "Home").forEachIndexed { i, name ->
+            val chip = Ui.chip(this, name, i == tab) { show(i) }
+            chip.setPadding(0, dp(9), 0, dp(9))
+            tabs.addView(chip, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(3), 0, dp(3), dp(6)) })
+        }
+        body.removeAllViews()
+        when (index) {
+            PHOTOS -> photosTab()
+            CLOCK -> clockTab()
+            STYLE -> styleTab()
+            HOME -> homeTab()
+        }
+        view.invalidate()
+    }
+
+    private fun refresh() = show(tab)
+
+    private fun photosTab() {
+        val cells = store.ids.mapIndexed { i, id ->
+            thumbnail(store.photo(id), i == store.current, { view.stopChange(); store.current = i; refresh() },
+                { view.stopChange(); store.remove(id); refresh() })
+        }.toMutableList()
+        if (store.ids.size < Store.MAX_PHOTOS) cells.add(addTile { pick(PICK_LOCK, true) })
+        body.addView(Ui.row(this, cells))
+        body.addView(Ui.note(this, message.ifEmpty {
+            if (store.ids.isEmpty()) "+ nokki 2-4 photos add cheyyi"
+            else "Preview meeda drag = move, 2 fingers = zoom. Tap = panel hide."
+        }))
+        val id = currentId() ?: return
+        val actions = mutableListOf<View>(
+            Ui.chip(this, "◀ Mundhuki", false) { view.stopChange(); store.moveEarlier(id); refresh() },
+            Ui.chip(this, "Reset position", false) { store.setTransform(id, 1f, 0f, 0f); view.invalidate() },
+            Ui.chip(this, "Depth effect", store.depth) { store.depth = !store.depth; refresh() })
+        if (store.ids.any { !store.cutout(it).exists() }) actions.add(Ui.chip(this, "Depth retry", false) { segment() })
+        body.addView(Ui.row(this, actions))
+    }
+
+    private fun clockTab() {
+        body.addView(Ui.row(this, listOf(
+            Ui.chip(this, "Clock", store.showClock) { store.showClock = !store.showClock; refresh() },
+            Ui.chip(this, "Stacked", store.stacked) { store.stacked = !store.stacked; refresh() },
+            Ui.chip(this, "Date", store.showDate) { store.showDate = !store.showDate; refresh() })))
+        body.addView(Ui.row(this, Renderer.FONTS.mapIndexed { i, font ->
+            Ui.chip(this, font.name, i == store.font) { store.font = i; refresh() }.apply {
+                typeface = view.renderer.typeface(i)
+            }
+        }))
+        body.addView(Ui.slider(this, "Size", (store.clockSize - 0.12f) / 0.48f) {
+            store.clockSize = 0.12f + it * 0.48f; view.invalidate()
         })
-        lockState = label("")
-        column.addView(lockState)
-        column.addView(button("Lock screen off") { disableLockScreen(); refresh() })
+        body.addView(Ui.slider(this, "Height", (store.clockStretch - 0.8f) / 2.2f) {
+            store.clockStretch = 0.8f + it * 2.2f; view.invalidate()
+        })
+        body.addView(Ui.note(this, "Clock ni drag chey. Phone sonta clock ni app teeseyyaledu, dotted box ki kinda pettu."))
+    }
 
-        column.addView(label("Tilt sensitivity (right = takkuva tilt chalu)"))
-        column.addView(SeekBar(this).apply {
-            max = 28
-            progress = (40 - store.threshold).toInt()
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(bar: SeekBar, p: Int, fromUser: Boolean) {
-                    if (fromUser) store.threshold = (40 - p).toFloat()
+    private fun styleTab() {
+        body.addView(Ui.row(this, Renderer.STYLES.mapIndexed { i, name ->
+            Ui.chip(this, name, i == store.style) { store.style = i; refresh() }
+        }))
+        body.addView(Ui.row(this, COLORS.map { color ->
+            View(this).apply {
+                background = Ui.shape(color, dp(18).toFloat(), dp(2),
+                    if (color == store.color) Ui.ACCENT else 0x55FFFFFF)
+                layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { setMargins(0, dp(6), dp(10), dp(6)) }
+                setOnClickListener { store.color = color; refresh() }
+            }
+        }))
+        val hsv = FloatArray(3)
+        Color.colorToHSV(store.color, hsv)
+        body.addView(Ui.slider(this, "Colour", hsv[0] / 360f) {
+            store.color = Color.HSVToColor(floatArrayOf(it * 360f, 0.55f, 1f)); view.invalidate()
+        })
+        body.addView(Ui.note(this, "Photo maare style"))
+        val effects = Renderer.TRANSITIONS.mapIndexed { i, name ->
+            Ui.chip(this, name, i == store.transition) { store.transition = i; refresh(); view.step(1) }
+        }
+        body.addView(Ui.row(this, effects))
+        body.addView(Ui.slider(this, "Tilt", (30f - store.threshold) / 22f) {
+            store.threshold = 30f - it * 22f
+            sensor.stop(); sensor.start(store.threshold)
+        })
+        body.addView(Ui.note(this, "Tilt slider right ki = koncham vanchina maarutundi"))
+    }
+
+    private fun homeTab() {
+        body.addView(Ui.note(this, "Unlock chesaka home screen lo ee photo untundi (tilt, clock undavu). " +
+            "Select cheyyakapothe modati lock photo vastundi."))
+        val items = mutableListOf<View>(Ui.chip(this, "Home photo select", false) { pick(PICK_HOME, false) })
+        if (store.homePhoto.exists()) items.add(Ui.chip(this, "Remove", false) { store.clearHomePhoto(); changed(); refresh() })
+        body.addView(Ui.row(this, items))
+    }
+
+    private fun thumbnail(file: File, selected: Boolean, open: () -> Unit, remove: () -> Unit): View {
+        val cell = FrameLayout(this)
+        val image = ImageView(this).apply {
+            setImageBitmap(BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = 8 }))
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            setOnClickListener { open() }
+        }
+        Ui.rounded(image, dp(14).toFloat())
+        cell.addView(image, FrameLayout.LayoutParams(dp(64), dp(104)))
+        if (selected) cell.addView(View(this).apply {
+            background = Ui.shape(0, dp(14).toFloat(), dp(3), Ui.ACCENT)
+        }, FrameLayout.LayoutParams(dp(64), dp(104)))
+        cell.addView(TextView(this).apply {
+            text = "✕"
+            textSize = 11f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = Ui.shape(0xDDE5484D.toInt(), dp(12).toFloat())
+            setOnClickListener { remove() }
+        }, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.TOP or Gravity.END))
+        cell.layoutParams = LinearLayout.LayoutParams(dp(64), dp(104)).apply { rightMargin = dp(10) }
+        return cell
+    }
+
+    private fun addTile(action: () -> Unit) = TextView(this).apply {
+        text = "+"
+        textSize = 28f
+        gravity = Gravity.CENTER
+        setTextColor(Ui.ACCENT)
+        background = Ui.shape(Ui.CHIP, dp(14).toFloat())
+        layoutParams = LinearLayout.LayoutParams(dp(64), dp(104))
+        setOnClickListener { action() }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun gestures() {
+        var lastX = 0f
+        var lastY = 0f
+        var travelled = 0f
+        var pinched = false
+        val pinch = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(d: ScaleGestureDetector): Boolean {
+                if (tab == CLOCK) store.clockSize = (store.clockSize * d.scaleFactor).coerceIn(0.12f, 0.6f)
+                else currentId()?.let {
+                    if (tab != HOME) store.setTransform(it, (store.zoom(it) * d.scaleFactor).coerceIn(1f, 5f),
+                        store.offsetX(it), store.offsetY(it))
                 }
-                override fun onStartTrackingTouch(bar: SeekBar) {}
-                override fun onStopTrackingTouch(bar: SeekBar) {}
-            })
+                view.invalidate()
+                return true
+            }
         })
-
-        column.addView(title("Home screen (optional)"))
-        column.addView(label("Home ki static photo kavalante matrame. Vaddu ante vadileyyi."))
-        column.addView(button("Home screen photo set") { pick(PICK_HOME, false) })
-
-        column.addView(title("Phone permissions"))
-        column.addView(label("Lock screen kanipinchakapothe: App info lo Auto-launch, 'show on lock screen', " +
-            "battery 'no restriction' allow cheyyi (realme, vivo, Oppo, Xiaomi)."))
-        column.addView(button("App info") {
-            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-        })
-
-        setContentView(ScrollView(this).apply { addView(column); fitsSystemWindows = true })
-    }
-
-    override fun onResume() {
-        super.onResume()
-        // Restart the service if the phone had killed it.
-        if (store.lockMode && Settings.canDrawOverlays(this)) startForegroundService(Intent(this, LockService::class.java))
-        refresh()
-    }
-
-    private fun refresh() {
-        lockState.text = if (store.lockMode && Settings.canDrawOverlays(this))
-            "ON. Swipe up chesthe phone PIN / fingerprint vastundi."
-        else "OFF. Edit & Apply lo ✓ Apply nokku."
-        strip.removeAllViews()
-        val ids = store.ids
-        status.text = if (ids.isEmpty()) "Photos levu" else {
-            val cut = ids.count { store.cutout(it).exists() }
-            "${ids.size} photos, depth ready: $cut/${ids.size}"
-        }
-        ids.forEach { id ->
-            val cell = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, dp(8), 0) }
-            val small = BitmapFactory.decodeFile(store.photo(id).path, BitmapFactory.Options().apply { inSampleSize = 8 })
-            cell.addView(ImageView(this).apply {
-                setImageBitmap(small)
-                scaleType = ImageView.ScaleType.CENTER_CROP
-            }, LinearLayout.LayoutParams(dp(84), dp(140)))
-            cell.addView(button("◀") { store.moveEarlier(id); refresh() }, LinearLayout.LayoutParams(dp(84), WRAP_CONTENT))
-            cell.addView(button("✕") { store.remove(id); refresh() }, LinearLayout.LayoutParams(dp(84), WRAP_CONTENT))
-            strip.addView(cell)
+        view.setOnTouchListener { v, e ->
+            pinch.onTouchEvent(e)
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { lastX = e.x; lastY = e.y; travelled = 0f; pinched = false }
+                MotionEvent.ACTION_POINTER_DOWN -> pinched = true
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = e.x - lastX
+                    val dy = e.y - lastY
+                    lastX = e.x; lastY = e.y
+                    travelled += abs(dx) + abs(dy)
+                    // After a pinch, ignore the finger that is still down to avoid a jump.
+                    if (!pinched && travelled > dp(4)) drag(dx / v.width, dy / v.height)
+                }
+                MotionEvent.ACTION_UP -> if (!pinched && travelled < dp(8)) {
+                    val hide = sheet.visibility == View.VISIBLE
+                    sheet.visibility = if (hide) View.GONE else View.VISIBLE
+                    top.visibility = sheet.visibility
+                }
+            }
+            true
         }
     }
+
+    private fun drag(dx: Float, dy: Float) {
+        if (tab == HOME) return
+        if (tab == CLOCK) {
+            store.clockX = (store.clockX + dx).coerceIn(0f, 1f)
+            store.clockY = (store.clockY + dy).coerceIn(0.08f, 0.95f)
+        } else {
+            val id = currentId() ?: return
+            val limit = store.zoom(id)
+            store.setTransform(id, limit,
+                (store.offsetX(id) + dx).coerceIn(-limit, limit), (store.offsetY(id) + dy).coerceIn(-limit, limit))
+        }
+        view.invalidate()
+    }
+
+    private fun setWallpaper() {
+        if (store.ids.isEmpty()) return toast("Mundu photos add cheyyi")
+        if (isActive()) return toast("Already set ayyindi. Changes ventane apply avtayi.")
+        toast("Next screen lo 'Set wallpaper' nokki, 'Home and lock screen' select cheyyi")
+        val component = ComponentName(this, TiltWallpaperService::class.java)
+        try {
+            startActivity(Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER)
+                .putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT, component))
+        } catch (e: Exception) {
+            toast("Ee phone lo live wallpaper screen open avvaledu")
+        }
+    }
+
+    private fun isActive() = WallpaperManager.getInstance(this).wallpaperInfo?.packageName == packageName
 
     private fun pick(request: Int, many: Boolean) {
-        if (request == PICK_LOCK && store.ids.size >= Store.MAX_PHOTOS) return toast("4 photos unnayi. Okati ✕ chesi add cheyyi")
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE)
             .setType("image/*")
@@ -121,58 +288,58 @@ class MainActivity : Activity() {
         val clip = data.clipData
         val uris = if (clip != null) (0 until clip.itemCount).map { clip.getItemAt(it).uri } else listOfNotNull(data.data)
         if (uris.isEmpty()) return
-        if (requestCode == PICK_HOME) return setHome(uris[0])
-        status.text = "Photos load avuthunnayi..."
+        message = "Photos load avuthunnayi..."
+        refresh()
         Thread {
-            val count = store.addPhotos(uris)
+            val ok = if (requestCode == PICK_HOME) store.setHomePhoto(uris[0]) else store.addPhotos(uris) > 0
             runOnUiThread {
+                message = if (ok) "" else "Photo open avvaledu, malli try cheyyi"
+                changed()
                 refresh()
-                if (count == 0) status.text = "Photo open avvaledu, malli try cheyyi" else segment()
+                if (ok && requestCode == PICK_LOCK) segment()
             }
         }.start()
     }
 
-    /** Sets only the system (home) wallpaper; the lock screen is drawn by this app. */
-    private fun setHome(uri: Uri) {
-        toast("Home photo set avuthundi...")
-        val screen = resources.displayMetrics
-        Thread {
-            val ok = try {
-                val source = Store.decode(this, uri, Store.MAX_SIDE)
-                val ratio = screen.widthPixels.toFloat() / screen.heightPixels
-                val w = minOf(source.width, (source.height * ratio).toInt())
-                val h = minOf(source.height, (source.width / ratio).toInt())
-                val cropped = Bitmap.createBitmap(source, (source.width - w) / 2, (source.height - h) / 2, w, h)
-                WallpaperManager.getInstance(this).setBitmap(cropped, null, true, WallpaperManager.FLAG_SYSTEM)
-                true
-            } catch (e: Exception) {
-                false
-            }
-            runOnUiThread { toast(if (ok) "Home screen photo set ayyindi" else "Set avvaledu") }
-        }.start()
-    }
+    /** Writing a setting makes the running wallpaper redraw after files change. */
+    private fun changed() = store.prefs.edit().putLong("updated", System.currentTimeMillis()).apply()
 
     private fun segment() {
-        if (store.ids.isEmpty()) return
-        status.text = "Subject cut chesthundi..."
+        message = "Subject cut chesthundi..."
+        refresh()
         Segmenter(this, store).run { failed ->
+            message = if (failed == 0) "" else "$failed photos ki depth raaledu. Internet on chesi 'Depth retry' nokku."
+            changed()
             refresh()
-            if (failed > 0) status.text = "$failed photos ki depth raaledu. Internet on chesi 1 min tarvata 'Depth retry' nokku."
         }
     }
 
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
-    private fun label(value: String) = TextView(this).apply { text = value; setPadding(0, dp(6), 0, dp(4)) }
-    private fun title(value: String) = label(value).apply { textSize = 18f; setPadding(0, dp(20), 0, dp(6)) }
-    private fun button(value: String, action: () -> Unit) = Button(this).apply {
-        text = value
-        isAllCaps = false
-        setOnClickListener { action() }
+    override fun onResume() {
+        super.onResume()
+        goFullScreen()
+        setButton.text = if (isActive()) "✓ Wallpaper set" else "Set wallpaper"
+        sensor.start(store.threshold)
+        view.invalidate()
     }
 
+    override fun onPause() {
+        sensor.stop()
+        view.stopChange()
+        super.onPause()
+    }
+
+    private fun currentId() = store.ids.getOrNull(store.current)
+    private fun dp(v: Int) = Ui.dp(this, v)
+    private fun toast(value: String) = Toast.makeText(this, value, Toast.LENGTH_LONG).show()
+
     private companion object {
+        const val PHOTOS = 0
+        const val CLOCK = 1
+        const val STYLE = 2
+        const val HOME = 3
         const val PICK_LOCK = 10
         const val PICK_HOME = 11
+        val COLORS = listOf(0xFFD6E4FF, 0xFFFFFFFF, 0xFF000000, 0xFFFFD54F, 0xFFFF8A65, 0xFFFF5252,
+            0xFFFF80AB, 0xFFCE93D8, 0xFF64B5F6, 0xFF4DD0E1, 0xFFAED581).map { it.toInt() }
     }
 }
