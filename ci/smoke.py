@@ -64,6 +64,7 @@ shot("4_outline")
 tap("Fill")
 tap("✓ Apply")
 adb("shell", "input", "keyevent", "KEYCODE_HOME")
+adb("shell", "locksettings", "set-pin", "1234")
 adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
 time.sleep(4)
 adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
@@ -72,10 +73,13 @@ top = adb("shell", "dumpsys", "activity", "activities")
 for line in top.splitlines():
     if "ResumedActivity" in line: print(line)
 for line in adb("logcat", "-d").splitlines():
-    if re.search(r"tiltwall|LockActivity|LockService", line): print(line[:300])
+    if re.search(r"LockActivity|LockService|USER_PRESENT", line): print(line[:300])
 lock_shown = bool(re.search(r"ResumedActivity.*LockActivity", top))
 adb("shell", "input", "swipe", "540", "1900", "540", "300", "200")
 shot("6_after_swipe")
+adb("shell", "input", "text", "1234")
+adb("shell", "input", "keyevent", "KEYCODE_ENTER")
+shot("7_unlocked")
 
 log = adb("logcat", "-d")
 with open("shots/logcat.txt", "w") as f:

@@ -47,10 +47,6 @@ class EditActivity : Activity() {
         }
         top.addView(button("✕") { cancel() })
         top.addView(TextView(this).apply {
-            text = "Lock screen"
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            setShadowLayer(6f, 0f, 0f, Color.BLACK)
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         top.addView(button("✓ Apply") { apply() })
         root.addView(top, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP))
