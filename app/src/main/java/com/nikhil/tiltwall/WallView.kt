@@ -1,37 +1,34 @@
 package com.nikhil.tiltwall
 
-import android.animation.ValueAnimator
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Canvas
 import android.view.View
+import kotlin.math.abs
 
-/** The wallpaper as a View, for the preview and the lock screen. */
-open class WallView(context: Context, val store: Store) : View(context) {
+/** The lock screen picture, used by both the editor and the lock screen so they match. */
+class WallView(context: Context, val store: Store) : View(context) {
     private val renderer = Renderer(context, store)
-    private var previous: String? = null
-    private var fade = 1f
-    private var animator: ValueAnimator? = null
+    private var progress = 0f
     private val tick = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, i: Intent?) = invalidate()
     }
 
-    fun step(delta: Int) {
-        val before = store.ids.getOrNull(store.current) ?: return
-        store.step(delta)
-        if (store.ids.getOrNull(store.current) == before) return
-        previous = before
-        animator?.cancel()
-        animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 280
-            addUpdateListener { fade = it.animatedValue as Float; invalidate() }
-            start()
+    fun tilt(step: Int, value: Float) {
+        if (step != 0) {
+            // The photo that was blending in is now fully shown.
+            store.step(step)
+            progress = 0f
+            invalidate()
+        } else if (abs(value - progress) > 0.01f || (value == 0f && progress != 0f)) {
+            progress = value
+            invalidate()
         }
     }
 
-    override fun onDraw(canvas: Canvas) = renderer.draw(canvas, width, height, previous, fade)
+    override fun onDraw(canvas: Canvas) = renderer.draw(canvas, width, height, progress)
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
@@ -39,7 +36,6 @@ open class WallView(context: Context, val store: Store) : View(context) {
     }
 
     override fun onDetachedFromWindow() {
-        animator?.cancel()
         context.unregisterReceiver(tick)
         super.onDetachedFromWindow()
     }

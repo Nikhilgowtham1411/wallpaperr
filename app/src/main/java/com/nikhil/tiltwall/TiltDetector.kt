@@ -5,24 +5,27 @@ import kotlin.math.atan2
 import kotlin.math.sqrt
 
 /**
- * Turns gravity readings into photo steps. Left edge down = +1, right edge down = -1.
- * One tilt gives one step; the phone must come back near level before the next.
+ * Follows the roll of the phone. While tilting, [progress] runs from 0 towards +1 (left edge down,
+ * next photo) or -1 (right edge down, previous photo). Reaching 1 commits one step, and the phone
+ * must come back near level before another.
  */
 class TiltDetector(var threshold: Float = 22f) {
+    var progress = 0f
+        private set
     private var armed = true
     private var fx = 0f
     private var fy = 0f
     private var fz = 0f
     private var seeded = false
-    private var lastStep = -COOLDOWN_MS
 
-    fun reset() { seeded = false; armed = true }
+    fun reset() { seeded = false; armed = true; progress = 0f }
 
-    fun feed(x: Float, y: Float, z: Float, timeMs: Long): Int {
+    /** Returns +1 or -1 when a step is committed, otherwise 0. */
+    fun feed(x: Float, y: Float, z: Float): Int {
         if (!seeded) {
             fx = x; fy = y; fz = z; seeded = true
             // Already tilted when the screen came on: wait until it is level again.
-            armed = abs(roll()) < threshold / 2
+            armed = abs(roll()) < DEAD
             return 0
         }
         fx += SMOOTH * (x - fx)
@@ -30,19 +33,23 @@ class TiltDetector(var threshold: Float = 22f) {
         fz += SMOOTH * (z - fz)
         val roll = roll()
         if (!armed) {
-            if (abs(roll) < threshold / 2) armed = true
+            if (abs(roll) < DEAD * 2) armed = true
             return 0
         }
-        if (abs(roll) < threshold || timeMs - lastStep < COOLDOWN_MS) return 0
-        armed = false
-        lastStep = timeMs
-        return if (roll > 0) 1 else -1
+        if (abs(roll) >= threshold) {
+            armed = false
+            progress = 0f
+            return if (roll > 0) 1 else -1
+        }
+        val t = ((abs(roll) - DEAD) / (threshold - DEAD)).coerceIn(0f, 1f)
+        progress = if (roll > 0) t else -t
+        return 0
     }
 
     private fun roll() = Math.toDegrees(atan2(fx.toDouble(), sqrt((fy * fy + fz * fz).toDouble()))).toFloat()
 
     private companion object {
-        const val SMOOTH = 0.25f
-        const val COOLDOWN_MS = 500L
+        const val SMOOTH = 0.2f
+        const val DEAD = 4f
     }
 }

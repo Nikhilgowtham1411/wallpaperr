@@ -19,35 +19,28 @@ class Store(private val context: Context) {
         get() = prefs.getInt("current", 0).coerceIn(0, max(0, ids.size - 1))
         set(v) = prefs.edit().putInt("current", v).apply()
 
-    var font: Int
-        get() = prefs.getInt("font", 0)
-        set(v) = prefs.edit().putInt("font", v).apply()
-    var color: Int
-        get() = prefs.getInt("color", -1)
-        set(v) = prefs.edit().putInt("color", v).apply()
-    var stacked: Boolean
-        get() = prefs.getBoolean("stacked", false)
-        set(v) = prefs.edit().putBoolean("stacked", v).apply()
-    var showClock: Boolean
-        get() = prefs.getBoolean("clock", true)
-        set(v) = prefs.edit().putBoolean("clock", v).apply()
-    var depth: Boolean
-        get() = prefs.getBoolean("depth", true)
-        set(v) = prefs.edit().putBoolean("depth", v).apply()
-    var threshold: Float
-        get() = prefs.getFloat("threshold", 22f)
-        set(v) = prefs.edit().putFloat("threshold", v).apply()
-    var lockMode: Boolean
-        get() = prefs.getBoolean("lockMode", false)
-        set(v) = prefs.edit().putBoolean("lockMode", v).apply()
+    var font by IntPref("font", 1)
+    var color by IntPref("color", 0xFFD6E4FF.toInt())
+    var style by IntPref("style", 0)
+    var stacked by BoolPref("stacked", false)
+    var showClock by BoolPref("clock", true)
+    var showDate by BoolPref("date", true)
+    var depth by BoolPref("depth", true)
+    var lockMode by BoolPref("lockMode", false)
+    var threshold by FloatPref("threshold", 22f)
 
-    // Clock place and size are kept per photo, as fractions of the screen.
-    fun clockX(id: String) = prefs.getFloat("x_$id", 0.5f)
-    fun clockY(id: String) = prefs.getFloat("y_$id", 0.24f)
-    fun clockSize(id: String) = prefs.getFloat("s_$id", 0.26f)
-    fun setClockPos(id: String, x: Float, y: Float) =
-        prefs.edit().putFloat("x_$id", x).putFloat("y_$id", y).apply()
-    fun setClockSize(id: String, s: Float) = prefs.edit().putFloat("s_$id", s).apply()
+    // One clock for all photos, so it stays still while the photos change behind it.
+    var clockX by FloatPref("cx", 0.5f)
+    var clockY by FloatPref("cy", 0.30f)
+    var clockSize by FloatPref("cs", 0.34f)
+    var clockStretch by FloatPref("stretch", 1.5f)
+
+    // Zoom and offset (fractions of the screen) are kept per photo.
+    fun zoom(id: String) = prefs.getFloat("z_$id", 1f)
+    fun offsetX(id: String) = prefs.getFloat("ox_$id", 0f)
+    fun offsetY(id: String) = prefs.getFloat("oy_$id", 0f)
+    fun setTransform(id: String, zoom: Float, x: Float, y: Float) =
+        prefs.edit().putFloat("z_$id", zoom).putFloat("ox_$id", x).putFloat("oy_$id", y).apply()
 
     fun photo(id: String) = File(context.filesDir, "photo_$id.jpg")
     fun cutout(id: String) = File(context.filesDir, "cut_$id.png")
@@ -57,39 +50,66 @@ class Store(private val context: Context) {
         if (n > 1) current = Math.floorMod(current + delta, n)
     }
 
-    /** Copies the picked photos in, replacing the old set. Call off the main thread. */
-    fun replacePhotos(uris: List<Uri>): Int {
+    /** Copies the picked photos in, up to the limit. Call off the main thread. */
+    fun addPhotos(uris: List<Uri>): Int {
         val added = mutableListOf<String>()
         val stamp = System.currentTimeMillis()
-        uris.take(MAX_PHOTOS).forEachIndexed { i, uri ->
+        uris.take(MAX_PHOTOS - ids.size).forEachIndexed { i, uri ->
             val id = "${stamp}_$i"
             try {
-                val bmp = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { d, info, _ ->
-                    d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                    val long = max(info.size.width, info.size.height)
-                    if (long > MAX_SIDE) d.setTargetSize(
-                        max(1, info.size.width * MAX_SIDE / long), max(1, info.size.height * MAX_SIDE / long))
-                }
+                val bmp = decode(context, uri, MAX_SIDE)
                 photo(id).outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 92, it) }
                 added.add(id)
             } catch (e: Exception) {
                 photo(id).delete()
             }
         }
-        if (added.isNotEmpty()) {
-            val old = ids
-            ids = added
-            current = 0
-            old.forEach {
-                photo(it).delete(); cutout(it).delete()
-                prefs.edit().remove("x_$it").remove("y_$it").remove("s_$it").apply()
-            }
-        }
+        if (added.isNotEmpty()) ids = ids + added
         return added.size
+    }
+
+    fun remove(id: String) {
+        ids = ids - id
+        current = 0
+        photo(id).delete()
+        cutout(id).delete()
+        prefs.edit().remove("z_$id").remove("ox_$id").remove("oy_$id").apply()
+    }
+
+    /** Moves a photo one place earlier, wrapping the first one to the end. */
+    fun moveEarlier(id: String) {
+        val list = ids.toMutableList()
+        val i = list.indexOf(id)
+        if (i < 0 || list.size < 2) return
+        list.removeAt(i)
+        list.add(if (i == 0) list.size else i - 1, id)
+        ids = list
+        current = 0
+    }
+
+    private class IntPref(val key: String, val default: Int) {
+        operator fun getValue(s: Store, p: Any?) = s.prefs.getInt(key, default)
+        operator fun setValue(s: Store, p: Any?, v: Int) = s.prefs.edit().putInt(key, v).apply()
+    }
+    private class BoolPref(val key: String, val default: Boolean) {
+        operator fun getValue(s: Store, p: Any?) = s.prefs.getBoolean(key, default)
+        operator fun setValue(s: Store, p: Any?, v: Boolean) = s.prefs.edit().putBoolean(key, v).apply()
+    }
+    private class FloatPref(val key: String, val default: Float) {
+        operator fun getValue(s: Store, p: Any?) = s.prefs.getFloat(key, default)
+        operator fun setValue(s: Store, p: Any?, v: Float) = s.prefs.edit().putFloat(key, v).apply()
     }
 
     companion object {
         const val MAX_PHOTOS = 4
-        const val MAX_SIDE = 2200
+        const val MAX_SIDE = 2400
+
+        fun decode(context: Context, uri: Uri, maxSide: Int): Bitmap =
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { d, info, _ ->
+                d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                val long = max(info.size.width, info.size.height)
+                if (long > maxSide) d.setTargetSize(
+                    max(1, info.size.width * maxSide / long), max(1, info.size.height * maxSide / long))
+            }
     }
 }
