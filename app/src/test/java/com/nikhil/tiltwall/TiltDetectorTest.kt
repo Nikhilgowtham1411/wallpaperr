@@ -34,7 +34,11 @@ class TiltDetectorTest {
         assertEquals(emptyList<Int>(), d.hold(11.0) + d.hold(-11.0))
     }
 
-    @Test fun startingTiltedDoesNothing() {
-        assertEquals(emptyList<Int>(), TiltDetector().hold(30.0))
+    @Test fun worksWhenHeldAtAnAngle() {
+        val d = TiltDetector()
+        assertEquals(emptyList<Int>(), d.hold(30.0))
+        assertEquals(listOf(1), d.hold(52.0))
+        d.hold(30.0)
+        assertEquals(listOf(-1), d.hold(8.0))
     }
 }

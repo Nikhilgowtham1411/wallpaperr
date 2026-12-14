@@ -45,6 +45,12 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: shots, path: shots }
+      # Temporary: screenshots on a side branch for review.
+      - if: always()
+        run: |
+          cd shots && git init -q && git checkout -qb ci-screens && git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm screens
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ci-screens
       - run: gh release create "v1.0.${GITHUB_RUN_NUMBER}" TiltWall.apk --title "TiltWall 1.0.${GITHUB_RUN_NUMBER}" --notes "TiltWall APK" --target "$GITHUB_SHA"
         env:
           GH_TOKEN: ${{ github.token }}

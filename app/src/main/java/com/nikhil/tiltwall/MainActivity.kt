@@ -5,6 +5,9 @@ import android.app.Activity
 import android.app.WallpaperManager
 import android.content.ComponentName
 import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import android.provider.Settings
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.os.Bundle
@@ -76,9 +79,9 @@ class MainActivity : Activity() {
     private fun show(index: Int) {
         tab = index
         view.showHome = index == HOME
-        view.showClockGuide = index == CLOCK
+        view.showClockGuide = index == CLOCK && !store.onlyAppClock
         tabs.removeAllViews()
-        listOf("Photos", "Clock", "Style", "Home").forEachIndexed { i, name ->
+        listOf("Photos", "Clock", "Style", "Change", "Home").forEachIndexed { i, name ->
             val chip = Ui.chip(this, name, i == tab) { show(i) }
             chip.setPadding(0, dp(9), 0, dp(9))
             tabs.addView(chip, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(3), 0, dp(3), dp(6)) })
@@ -89,6 +92,7 @@ class MainActivity : Activity() {
             CLOCK -> clockTab()
             STYLE -> styleTab()
             HOME -> homeTab()
+            CHANGE -> changeTab()
         }
         view.invalidate()
     }
@@ -100,10 +104,10 @@ class MainActivity : Activity() {
             thumbnail(store.photo(id), i == store.current, { view.stopChange(); store.current = i; refresh() },
                 { view.stopChange(); store.remove(id); refresh() })
         }.toMutableList()
-        if (store.ids.size < Store.MAX_PHOTOS) cells.add(addTile { pick(PICK_LOCK, true) })
+        cells.add(0, addTile { pick(PICK_LOCK, true) })
         body.addView(Ui.row(this, cells))
         body.addView(Ui.note(this, message.ifEmpty {
-            if (store.ids.isEmpty()) "+ nokki 2-4 photos add cheyyi"
+            if (store.ids.isEmpty()) "+ nokki photos add cheyyi (enni aina)"
             else "Preview meeda drag = move, 2 fingers = zoom. Tap = panel hide."
         }))
         val id = currentId() ?: return
@@ -131,7 +135,14 @@ class MainActivity : Activity() {
         body.addView(Ui.slider(this, "Height", (store.clockStretch - 0.8f) / 2.2f) {
             store.clockStretch = 0.8f + it * 2.2f; view.invalidate()
         })
-        body.addView(Ui.note(this, "Clock ni drag chey. Phone sonta clock ni app teeseyyaledu, dotted box ki kinda pettu."))
+        body.addView(Ui.row(this, listOf(
+            Ui.chip(this, "Mana clock matrame (phone clock hide)", store.onlyAppClock) { setOnlyAppClock(!store.onlyAppClock) })))
+        body.addView(Ui.note(this, if (store.onlyAppClock)
+            "ON. Lock screen raakapothe: App info > Battery lo auto launch + foreground activity allow cheyyi."
+        else "Off unte phone sonta clock kuda kanipisthundi."))
+        if (store.onlyAppClock) body.addView(Ui.row(this, listOf(Ui.chip(this, "App info", false) {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        })))
     }
 
     private fun styleTab() {
@@ -151,16 +162,25 @@ class MainActivity : Activity() {
         body.addView(Ui.slider(this, "Colour", hsv[0] / 360f) {
             store.color = Color.HSVToColor(floatArrayOf(it * 360f, 0.55f, 1f)); view.invalidate()
         })
-        body.addView(Ui.note(this, "Photo maare style"))
-        val effects = Renderer.TRANSITIONS.mapIndexed { i, name ->
+    }
+
+    private fun changeTab() {
+        body.addView(Ui.note(this, "Slideshow: lock screen on unnappudu entha sepatiki photo maaralo"))
+        body.addView(Ui.row(this, listOf(0, 3, 5, 10, 30).map { s ->
+            Ui.chip(this, if (s == 0) "Off" else "$s sec", s == store.slideSeconds) { store.slideSeconds = s; refresh() }
+        }))
+        body.addView(Ui.row(this, listOf(
+            Ui.chip(this, "Screen on ayina prati sari", store.changeOnWake) { store.changeOnWake = !store.changeOnWake; refresh() },
+            Ui.chip(this, "Tilt", store.tilt) { store.tilt = !store.tilt; refresh() })))
+        body.addView(Ui.row(this, Renderer.TRANSITIONS.mapIndexed { i, name ->
             Ui.chip(this, name, i == store.transition) { store.transition = i; refresh(); view.step(1) }
-        }
-        body.addView(Ui.row(this, effects))
+        }))
         body.addView(Ui.slider(this, "Tilt", (30f - store.threshold) / 22f) {
             store.threshold = 30f - it * 22f
             sensor.stop(); sensor.start(store.threshold)
         })
-        body.addView(Ui.note(this, "Tilt slider right ki = koncham vanchina maarutundi"))
+        val diag = LockDiag(this)
+        body.addView(Ui.note(this, diag.summary()))
     }
 
     private fun homeTab() {
@@ -174,7 +194,7 @@ class MainActivity : Activity() {
     private fun thumbnail(file: File, selected: Boolean, open: () -> Unit, remove: () -> Unit): View {
         val cell = FrameLayout(this)
         val image = ImageView(this).apply {
-            setImageBitmap(BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = 8 }))
+            setImageBitmap(small(file))
             scaleType = ImageView.ScaleType.CENTER_CROP
             setOnClickListener { open() }
         }
@@ -193,6 +213,11 @@ class MainActivity : Activity() {
         }, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.TOP or Gravity.END))
         cell.layoutParams = LinearLayout.LayoutParams(dp(64), dp(104)).apply { rightMargin = dp(10) }
         return cell
+    }
+
+    private val thumbnails = HashMap<String, Bitmap?>()
+    private fun small(file: File) = thumbnails.getOrPut(file.path) {
+        BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = 8 })
     }
 
     private fun addTile(action: () -> Unit) = TextView(this).apply {
@@ -259,6 +284,21 @@ class MainActivity : Activity() {
         view.invalidate()
     }
 
+    private var wantOnlyClock = false
+
+    private fun setOnlyAppClock(on: Boolean) {
+        val service = Intent(this, LockService::class.java)
+        if (on && !Settings.canDrawOverlays(this)) {
+            wantOnlyClock = true
+            toast("'Display over other apps' lo TiltWall allow chesi back raa")
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            return
+        }
+        store.onlyAppClock = on
+        if (on) startForegroundService(service) else stopService(service)
+        refresh()
+    }
+
     private fun setWallpaper() {
         if (store.ids.isEmpty()) return toast("Mundu photos add cheyyi")
         if (isActive()) return toast("Already set ayyindi. Changes ventane apply avtayi.")
@@ -291,7 +331,8 @@ class MainActivity : Activity() {
         message = "Photos load avuthunnayi..."
         refresh()
         Thread {
-            val ok = if (requestCode == PICK_HOME) store.setHomePhoto(uris[0]) else store.addPhotos(uris) > 0
+            val ok = if (requestCode == PICK_HOME) store.setHomePhoto(uris[0])
+                else store.addPhotos(uris) { n -> runOnUiThread { message = "Photos load: $n/${uris.size}"; refresh() } } > 0
             runOnUiThread {
                 message = if (ok) "" else "Photo open avvaledu, malli try cheyyi"
                 changed()
@@ -317,6 +358,13 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         goFullScreen()
+        if (wantOnlyClock) {
+            wantOnlyClock = false
+            if (Settings.canDrawOverlays(this)) setOnlyAppClock(true)
+        }
+        // Restart the service if the phone had killed it.
+        if (store.onlyAppClock && Settings.canDrawOverlays(this)) startForegroundService(Intent(this, LockService::class.java))
+        refresh()
         setButton.text = if (isActive()) "✓ Wallpaper set" else "Set wallpaper"
         sensor.start(store.threshold)
         view.invalidate()
@@ -336,7 +384,8 @@ class MainActivity : Activity() {
         const val PHOTOS = 0
         const val CLOCK = 1
         const val STYLE = 2
-        const val HOME = 3
+        const val CHANGE = 3
+        const val HOME = 4
         const val PICK_LOCK = 10
         const val PICK_HOME = 11
         val COLORS = listOf(0xFFD6E4FF, 0xFFFFFFFF, 0xFF000000, 0xFFFFD54F, 0xFFFF8A65, 0xFFFF5252,

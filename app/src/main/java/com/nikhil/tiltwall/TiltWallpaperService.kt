@@ -8,6 +8,7 @@ import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.service.wallpaper.WallpaperService
 import android.view.SurfaceHolder
 
@@ -23,30 +24,58 @@ class TiltWallpaperService : WallpaperService() {
         private val store = Store(context)
         private val renderer = Renderer(context, store)
         private val keyguard = getSystemService(KeyguardManager::class.java)
+        private val power = getSystemService(PowerManager::class.java)
+        private val diag = LockDiag(context)
         private val change = PhotoChange(store) { draw() }
-        private val sensor = TiltSensor(context) { if (locked) change.step(it) }
+        private val changer = Changer(context, store) { change.step(it) }
         private val handler = Handler(Looper.getMainLooper())
         private var locked = true
-        private var shown = false
         private var width = 0
         private var height = 0
 
-        // Unlocking does not always arrive as a broadcast in time, so also check while visible.
+        // Some phones report the wallpaper as hidden on their lock screen, so this goes by the screen
+        // being on and locked rather than by visibility.
         private val watch = object : Runnable {
             override fun run() {
-                setLocked(isPreview || keyguard.isKeyguardLocked)
-                if (shown) handler.postDelayed(this, 200)
+                val now = isPreview || keyguard.isKeyguardLocked
+                if (now != locked) {
+                    locked = now
+                    change.stop()
+                    draw()
+                }
+                if (locked && power.isInteractive && !LockState.overlayShowing) {
+                    if (!isPreview) diag.mark("wallpaper")
+                    changer.start()
+                } else changer.stop()
+                if (locked && power.isInteractive) handler.postDelayed(this, 200)
             }
         }
         private val events = object : BroadcastReceiver() {
             override fun onReceive(c: Context?, i: Intent) {
                 when (i.action) {
-                    // Get the lock picture ready before the screen comes back on.
-                    Intent.ACTION_SCREEN_OFF -> setLocked(true)
-                    Intent.ACTION_USER_PRESENT -> setLocked(false)
+                    Intent.ACTION_SCREEN_OFF -> {
+                        // Get the next lock picture ready before the screen comes back on.
+                        rest()
+                        locked = true
+                        if (!isPreview) Changer.onScreenOff(store)
+                        draw()
+                    }
+                    Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> look()
                     else -> draw()
                 }
             }
+        }
+
+        private fun look() {
+            handler.removeCallbacks(watch)
+            watch.run()
+            draw()
+        }
+
+        private fun rest() {
+            handler.removeCallbacks(watch)
+            changer.stop()
+            change.stop()
         }
 
         override fun onCreate(holder: SurfaceHolder) {
@@ -55,15 +84,14 @@ class TiltWallpaperService : WallpaperService() {
             registerReceiver(events, IntentFilter().apply {
                 addAction(Intent.ACTION_TIME_TICK)
                 addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
                 addAction(Intent.ACTION_USER_PRESENT)
             })
             store.prefs.registerOnSharedPreferenceChangeListener(this)
         }
 
         override fun onDestroy() {
-            handler.removeCallbacks(watch)
-            sensor.stop()
-            change.stop()
+            rest()
             store.prefs.unregisterOnSharedPreferenceChangeListener(this)
             unregisterReceiver(events)
             super.onDestroy()
@@ -71,39 +99,24 @@ class TiltWallpaperService : WallpaperService() {
 
         override fun onSurfaceChanged(holder: SurfaceHolder, format: Int, w: Int, h: Int) {
             width = w; height = h
-            draw()
+            look()
         }
 
         override fun onSurfaceDestroyed(holder: SurfaceHolder) {
             width = 0
-            onVisibilityChanged(false)
+            rest()
         }
 
         override fun onVisibilityChanged(visible: Boolean) {
-            shown = visible
-            handler.removeCallbacks(watch)
-            if (visible) {
-                locked = isPreview || keyguard.isKeyguardLocked
-                if (locked) sensor.start(store.threshold)
-                draw()
-                handler.postDelayed(watch, 200)
-            } else {
-                sensor.stop()
-                change.stop()
-            }
-        }
-
-        private fun setLocked(value: Boolean) {
-            if (locked == value) return
-            locked = value
-            change.stop()
-            // The sensor only runs while the lock picture is on screen.
-            if (locked && shown) sensor.start(store.threshold) else sensor.stop()
-            draw()
+            // The preview in the system picker has no lock state; it follows visibility alone.
+            if (isPreview && !visible) rest() else look()
         }
 
         override fun onSharedPreferenceChanged(p: SharedPreferences?, key: String?) {
-            if (key != "current") draw()
+            if (key == "current") return
+            // Pick up new timer and tilt settings.
+            changer.stop()
+            look()
         }
 
         private fun draw() {

@@ -47,7 +47,10 @@ for name, sky, body in [("a", (130, 170, 120), (30, 30, 40)), ("b", (200, 150, 1
     push(f"photo_{name}.jpg", f"photo_{name}.jpg")
     push(f"cut_{name}.png", f"cut_{name}.png")
 with open("prefs.xml", "w") as f:
-    f.write('<?xml version="1.0" encoding="utf-8"?><map><string name="ids">a,b</string></map>')
+    f.write('<?xml version="1.0" encoding="utf-8"?><map><string name="ids">a,b,a2,b2,a3,b3</string><int name="slide" value="0" /><boolean name="wake" value="false" /></map>')
+for copy, source in [("a2","a"),("b2","b"),("a3","a"),("b3","b")]:
+    push(f"photo_{source}.jpg", f"photo_{copy}.jpg")
+    push(f"cut_{source}.png", f"cut_{copy}.png")
 adb("push", "prefs.xml", "/data/local/tmp/prefs.xml")
 adb("shell", "run-as", PKG, "cp", "/data/local/tmp/prefs.xml", "shared_prefs/tiltwall.xml")
 
@@ -77,8 +80,10 @@ tap("Clock")
 shot("2_clock")
 tap("Style")
 shot("3_style")
+tap("Change")
+shot("4_change_tab")
 tap("Home")
-shot("4_home_tab")
+shot("4b_home_tab")
 tap("Set wallpaper")
 shot("5_system_preview")
 if not tap_any("set wallpaper"):
@@ -101,6 +106,58 @@ time.sleep(1)
 adb("shell", "input", "text", "1234")
 adb("shell", "input", "keyevent", "KEYCODE_ENTER")
 shot("13_unlocked_home")
+
+def unlock():
+    adb("shell", "wm", "dismiss-keyguard")
+    time.sleep(1)
+    adb("shell", "input", "text", "1234")
+    adb("shell", "input", "keyevent", "KEYCODE_ENTER")
+    time.sleep(2)
+
+def sleep_wake():
+    adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
+    time.sleep(4)
+    adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+    time.sleep(1)
+
+def resumed():
+    return "\n".join(l for l in adb("shell", "dumpsys", "activity", "activities").splitlines() if "ResumedActivity" in l)
+
+def current():
+    xml = adb("shell", "run-as", PKG, "cat", "shared_prefs/tiltwall.xml")
+    m = re.search(r'name="current" value="(\d+)"', xml)
+    return int(m.group(1)) if m else 0
+
+# Slideshow on the locked wallpaper.
+adb("shell", "am", "start", "-W", "-n", f"{PKG}/.MainActivity")
+tap("Change")
+tap("3 sec")
+adb("shell", "input", "keyevent", "KEYCODE_HOME")
+sleep_wake()
+before = current(); time.sleep(8); after = current()
+print("slideshow moved:", before, "->", after)
+if before == after:
+    sys.exit("slideshow did not move on the lock screen")
+unlock()
+
+# Only-app-clock mode covers the system clock.
+adb("shell", "appops", "set", PKG, "SYSTEM_ALERT_WINDOW", "allow")
+adb("shell", "am", "start", "-W", "-n", f"{PKG}/.MainActivity")
+tap("Clock")
+tap("Mana clock matrame")
+shot("14_only_clock_on")
+adb("shell", "input", "keyevent", "KEYCODE_HOME")
+sleep_wake()
+shot("15_only_clock_lock")
+shown = "LockActivity" in resumed()
+print("own clock lock screen shown:", shown)
+adb("shell", "input", "swipe", "540", "1900", "540", "300", "200")
+time.sleep(2)
+adb("shell", "input", "text", "1234")
+adb("shell", "input", "keyevent", "KEYCODE_ENTER")
+shot("16_only_clock_unlocked")
+left_over = "LockActivity" in resumed()
+
 info = adb("shell", "dumpsys", "wallpaper")
 log = adb("logcat", "-d")
 with open("shots/logcat.txt", "w") as f:
@@ -108,7 +165,7 @@ with open("shots/logcat.txt", "w") as f:
 if "FATAL EXCEPTION" in log:
     print(log[log.index("FATAL EXCEPTION"):][:4000])
     sys.exit("app crashed")
-active = "TiltWallpaperService" in info
-print("live wallpaper active:", active)
-if not active:
+if "TiltWallpaperService" not in info:
     sys.exit("live wallpaper not set")
+if not shown or left_over:
+    sys.exit(f"own clock screen: shown={shown} left over after unlock={left_over}")

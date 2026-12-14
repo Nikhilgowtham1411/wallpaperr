@@ -15,10 +15,15 @@ class TiltSensor(context: Context, private val onStep: (Int) -> Unit) : SensorEv
     private val detector = TiltDetector()
     private var running = false
 
+    /** True once the sensor has delivered a reading since the last start(). */
+    var alive = false
+        private set
+
     fun start(threshold: Float) {
         detector.threshold = threshold
         if (running || sensor == null) return
         detector.reset()
+        alive = false
         running = manager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME)
     }
 
@@ -28,6 +33,7 @@ class TiltSensor(context: Context, private val onStep: (Int) -> Unit) : SensorEv
     }
 
     override fun onSensorChanged(e: SensorEvent) {
+        alive = true
         val step = detector.feed(e.values[0], e.values[1], e.values[2])
         if (step != 0) onStep(step)
     }

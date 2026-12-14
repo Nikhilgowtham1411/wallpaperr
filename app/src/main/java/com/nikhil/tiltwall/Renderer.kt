@@ -15,6 +15,7 @@ import android.util.LruCache
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Executors
 
 /** Draws photo, then clock, then the subject cut-out on top, which puts the clock behind the subject. */
 class Renderer(private val context: Context, private val store: Store) {
@@ -22,7 +23,8 @@ class Renderer(private val context: Context, private val store: Store) {
 
     private class Layers(val photo: Bitmap, val cutout: Bitmap?, val stamp: Long)
 
-    private val cache = LruCache<String, Layers>(Store.MAX_PHOTOS)
+    private val cache = LruCache<String, Layers>(3)
+    private val loader = Executors.newSingleThreadExecutor()
     private var home: Layers? = null
     private var homePath = ""
     private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -64,6 +66,7 @@ class Renderer(private val context: Context, private val store: Store) {
         }
         if (from == null || t >= 1f) {
             scene(canvas, w, h, id, 1f, 0f)
+            preload()
             return
         }
         val kind = TRANSITIONS[store.transition.coerceIn(0, TRANSITIONS.size - 1)]
@@ -75,6 +78,15 @@ class Renderer(private val context: Context, private val store: Store) {
             if (kind == "Slide") slide * (1 - t) + w else w.toFloat(), h.toFloat(), alpha)
         scene(canvas, w, h, id, if (kind == "Zoom") 1f + 0.12f * (1 - t) else 1f, slide * (1 - t))
         canvas.restoreToCount(save)
+    }
+
+    /** Decodes the neighbouring photos ahead of time so a change starts without a stall. */
+    private fun preload() {
+        val ids = store.ids
+        if (ids.size < 2) return
+        val next = ids[Math.floorMod(store.current + 1, ids.size)]
+        if (cache.get(next) != null) return
+        loader.execute { layers(next) }
     }
 
     fun drawHome(canvas: Canvas, w: Int, h: Int) {

@@ -27,6 +27,10 @@ class Store(private val context: Context) {
     var showDate by BoolPref("date", true)
     var depth by BoolPref("depth", true)
     var transition by IntPref("transition", 0)
+    var tilt by BoolPref("tilt", true)
+    var slideSeconds by IntPref("slide", 5)
+    var changeOnWake by BoolPref("wake", true)
+    var onlyAppClock by BoolPref("onlyClock", false)
     var threshold by FloatPref("threshold", 16f)
 
     // One clock for all photos, so it stays still while the photos change behind it.
@@ -65,11 +69,12 @@ class Store(private val context: Context) {
         if (n > 1) current = Math.floorMod(current + delta, n)
     }
 
-    /** Copies the picked photos in, up to the limit. Call off the main thread. */
-    fun addPhotos(uris: List<Uri>): Int {
+    /** Copies the picked photos in. Call off the main thread. */
+    fun addPhotos(uris: List<Uri>, progress: (Int) -> Unit = {}): Int {
         val added = mutableListOf<String>()
         val stamp = System.currentTimeMillis()
-        uris.take(MAX_PHOTOS - ids.size).forEachIndexed { i, uri ->
+        uris.forEachIndexed { i, uri ->
+            progress(i + 1)
             val id = "${stamp}_$i"
             try {
                 val bmp = decode(context, uri, MAX_SIDE)
@@ -116,7 +121,6 @@ class Store(private val context: Context) {
     }
 
     companion object {
-        const val MAX_PHOTOS = 4
         const val MAX_SIDE = 2400
 
         fun decode(context: Context, uri: Uri, maxSide: Int): Bitmap =
