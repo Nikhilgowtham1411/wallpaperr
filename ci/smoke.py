@@ -115,9 +115,10 @@ adb("shell", "locksettings", "set-pin", "1234")
 
 def overlay_up():
     # The overlay window is titled with the bare package name; activity windows carry a class name.
-    windows = adb("shell", "dumpsys", "window", "windows")
-    print([l.strip() for l in windows.splitlines() if "Window #" in l and "tiltwall" in l])
-    return bool(re.search(r"Window\{\S+ u0 com\.nikhil\.tiltwall\}", windows))
+    # Only the live window list counts; other parts of the dump remember removed windows.
+    live = [l.strip() for l in adb("shell", "dumpsys", "window", "windows").splitlines() if "Window #" in l]
+    print([l for l in live if "tiltwall" in l])
+    return any(re.search(r"u0 com\.nikhil\.tiltwall\}", l) for l in live)
 
 tilt(0)
 sleep_wake()
