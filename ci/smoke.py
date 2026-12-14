@@ -28,6 +28,9 @@ def tap(*labels, required=True):
                     adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
                     time.sleep(2)
                     return True
+        # The emulator's launcher sometimes hangs on a slow machine; its dialog covers the app.
+        if any("isn't responding" in n for n in found):
+            tap("Wait", required=False)
         time.sleep(2)
     if required:
         shot("failed")
