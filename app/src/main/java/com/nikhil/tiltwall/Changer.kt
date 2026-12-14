@@ -18,7 +18,7 @@ class Changer(context: Context, private val store: Store, private val tilt: (Int
     fun start() {
         if (running) return
         running = true
-        sensor.start(store.threshold, store.keepNew)
+        sensor.start(store.threshold, store.bothNext)
         handler.postDelayed(check, 1000)
     }
 

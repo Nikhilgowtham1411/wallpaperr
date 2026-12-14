@@ -19,9 +19,9 @@ class TiltSensor(context: Context, private val onTilt: (step: Int, progress: Flo
     var alive = false
         private set
 
-    fun start(threshold: Float, keep: Boolean) {
+    fun start(threshold: Float, bothNext: Boolean) {
         detector.threshold = threshold
-        detector.keep = keep
+        detector.bothNext = bothNext
         if (running || sensor == null) return
         detector.reset()
         alive = false

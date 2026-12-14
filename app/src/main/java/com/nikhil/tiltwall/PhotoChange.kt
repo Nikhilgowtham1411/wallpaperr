@@ -3,20 +3,34 @@ package com.nikhil.tiltwall
 import android.graphics.Canvas
 import android.view.Choreographer
 import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.sqrt
 
 /**
  * What is on screen between two photos. [shown] is how far towards the next (+) or previous (-)
- * photo the picture is, and it eases towards the tilt every frame so it moves smoothly.
+ * photo the picture is. It is pulled towards the tilt by a critically damped spring, so it starts
+ * and stops gently whatever the sensor does.
  */
 class PhotoChange(private val store: Store, private val redraw: () -> Unit) {
     private var shown = 0f
+    private var speed = 0f
     private var target = 0f
+    private var last = 0L
     private var scheduled = false
 
-    private val frame = Choreographer.FrameCallback {
+    private val frame = Choreographer.FrameCallback { now ->
         scheduled = false
-        shown += (target - shown) * 0.22f
-        if (abs(target - shown) < 0.004f) shown = target else schedule()
+        var left = if (last == 0L) 0.016f else min((now - last) / 1e9f, 0.05f)
+        last = now
+        while (left > 0f) {
+            val dt = min(left, 0.008f)
+            speed += (STIFFNESS * (target - shown) - 2 * sqrt(STIFFNESS) * speed) * dt
+            shown += speed * dt
+            left -= dt
+        }
+        if (abs(target - shown) < 0.003f && abs(speed) < 0.05f) {
+            shown = target; speed = 0f; last = 0L
+        } else schedule()
         redraw()
     }
 
@@ -31,7 +45,7 @@ class PhotoChange(private val store: Store, private val redraw: () -> Unit) {
     fun tilt(step: Int, progress: Float) {
         if (step != 0) commit(step)
         target = progress
-        if (abs(target - shown) >= 0.004f) schedule()
+        if (abs(target - shown) >= 0.003f) schedule()
     }
 
     /** A change asked for by hand, played as one smooth move. */
@@ -51,9 +65,10 @@ class PhotoChange(private val store: Store, private val redraw: () -> Unit) {
     fun stop() {
         if (scheduled) Choreographer.getInstance().removeFrameCallback(frame)
         scheduled = false
-        shown = 0f
-        target = 0f
+        shown = 0f; target = 0f; speed = 0f; last = 0L
     }
 
     fun draw(renderer: Renderer, canvas: Canvas, w: Int, h: Int) = renderer.draw(canvas, w, h, shown)
+
+    private companion object { const val STIFFNESS = 140f }
 }

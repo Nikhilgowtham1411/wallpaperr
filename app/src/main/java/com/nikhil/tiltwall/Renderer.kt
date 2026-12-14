@@ -3,6 +3,8 @@ package com.nikhil.tiltwall
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Camera
+import android.graphics.Path
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -30,6 +32,9 @@ class Renderer(private val context: Context, private val store: Store) {
     private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private val matrix = Matrix()
+    private val turn = Matrix()
+    private val camera = Camera()
+    private val clip = Path()
     private val faces = arrayOfNulls<Typeface>(FONTS.size)
 
     private fun face(i: Int): Typeface = faces[i] ?: run {
@@ -48,9 +53,17 @@ class Renderer(private val context: Context, private val store: Store) {
         val cut = store.cutout(id)
         val stamp = cut.lastModified()
         cache.get(id)?.let { if (it.stamp == stamp) return it }
-        val photo = BitmapFactory.decodeFile(store.photo(id).path) ?: return null
-        val cutBitmap = if (stamp > 0) BitmapFactory.decodeFile(cut.path) else null
+        val photo = decode(store.photo(id).path) ?: return null
+        val cutBitmap = if (stamp > 0) decode(cut.path) else null
         return Layers(photo, cutBitmap, stamp).also { cache.put(id, it) }
+    }
+
+    /** With many large photos memory can run short; drop the cache and try once more. */
+    private fun decode(path: String): Bitmap? = try {
+        BitmapFactory.decodeFile(path)
+    } catch (e: OutOfMemoryError) {
+        cache.evictAll()
+        try { BitmapFactory.decodeFile(path) } catch (again: OutOfMemoryError) { null }
     }
 
     /** The lock picture, [progress] -1..1 of the way to the previous or next photo. */
@@ -61,22 +74,80 @@ class Renderer(private val context: Context, private val store: Store) {
             drawClock(canvas, w, h)
             return
         }
-        val id = ids[store.current]
-        val t = kotlin.math.abs(progress).coerceAtMost(1f)
-        if (t == 0f || ids.size < 2) {
-            scene(canvas, w, h, id, 1f, 0f)
-            preload()
-            return
+        val p = progress.coerceIn(-1f, 1f)
+        fun at(offset: Int) = ids[Math.floorMod(store.current + offset, ids.size)]
+        when {
+            ids.size < 2 || p == 0f -> { scene(canvas, w, h, at(0), 1f); preload() }
+            // Always drawn as "from one photo to the one after it", so every style stays continuous.
+            p > 0 -> between(canvas, w, h, at(0), at(1), p)
+            else -> between(canvas, w, h, at(-1), at(0), 1f + p)
         }
-        val direction = if (progress > 0) 1 else -1
-        val other = ids[Math.floorMod(store.current + direction, ids.size)]
-        val kind = TRANSITIONS[store.transition.coerceIn(0, TRANSITIONS.size - 1)]
-        val slide = if (kind == "Slide") w.toFloat() * direction else 0f
-        scene(canvas, w, h, id, 1f, -slide * t)
-        // Each scene is composed whole and then faded, so the clock never shows through the subject.
-        val left = slide * (1 - t)
-        val save = canvas.saveLayerAlpha(left, 0f, left + w, h.toFloat(), if (kind == "Slide") 255 else (t * 255).toInt())
-        scene(canvas, w, h, other, if (kind == "Zoom") 1f + 0.1f * (1 - t) else 1f, left)
+    }
+
+    private fun between(canvas: Canvas, w: Int, h: Int, from: String, to: String, t: Float) {
+        val width = w.toFloat()
+        val height = h.toFloat()
+        val all = canvas.save()
+        when (TRANSITIONS[store.transition.coerceIn(0, TRANSITIONS.size - 1)]) {
+            "Slide", "Parallax" -> {
+                // Photos move as pages under a clock that stays still.
+                val lag = if (TRANSITIONS[store.transition] == "Parallax") 0.3f else 1f
+                val out = -width * t * lag
+                val into = width * (1 - t)
+                page(canvas, w, h, from, false, out, out, into)
+                page(canvas, w, h, to, false, into, into, width)
+                drawClock(canvas, w, h)
+                if (store.depth) {
+                    page(canvas, w, h, from, true, out, out, into)
+                    page(canvas, w, h, to, true, into, into, width)
+                }
+            }
+            "Wipe" -> {
+                scene(canvas, w, h, from, 1f)
+                canvas.clipRect(width * (1 - t), 0f, width, height)
+                scene(canvas, w, h, to, 1f)
+            }
+            "Circle" -> {
+                scene(canvas, w, h, from, 1f)
+                clip.reset()
+                clip.addCircle(width / 2, height * 0.55f, t * kotlin.math.hypot(width, height) * 0.65f, Path.Direction.CW)
+                canvas.clipPath(clip)
+                scene(canvas, w, h, to, 1.08f - 0.08f * t)
+            }
+            "Blinds" -> {
+                scene(canvas, w, h, from, 1f)
+                clip.reset()
+                val strip = width / 7
+                for (i in 0 until 7) clip.addRect(i * strip, 0f, i * strip + strip * t, height, Path.Direction.CW)
+                canvas.clipPath(clip)
+                scene(canvas, w, h, to, 1f)
+            }
+            "Flip" -> {
+                val second = t >= 0.5f
+                camera.save()
+                camera.rotateY(if (second) -180f * (1 - t) else 180f * t)
+                camera.getMatrix(turn)
+                camera.restore()
+                turn.preTranslate(-width / 2, -height / 2)
+                turn.postTranslate(width / 2, height / 2)
+                canvas.concat(turn)
+                scene(canvas, w, h, if (second) to else from, 1f)
+            }
+            else -> {
+                val zoom = TRANSITIONS[store.transition.coerceIn(0, TRANSITIONS.size - 1)] == "Zoom"
+                scene(canvas, w, h, from, if (zoom) 1f + 0.08f * t else 1f)
+                // Composed whole and then faded, so the clock never shows through the subject.
+                canvas.saveLayerAlpha(0f, 0f, width, height, (t * 255).toInt())
+                scene(canvas, w, h, to, if (zoom) 1.14f - 0.14f * t else 1f)
+            }
+        }
+        canvas.restoreToCount(all)
+    }
+
+    private fun page(canvas: Canvas, w: Int, h: Int, id: String, cut: Boolean, shift: Float, left: Float, right: Float) {
+        val save = canvas.save()
+        canvas.clipRect(left, 0f, right, h.toFloat())
+        photo(canvas, w, h, id, cut, 1f, shift)
         canvas.restoreToCount(save)
     }
 
@@ -104,10 +175,10 @@ class Renderer(private val context: Context, private val store: Store) {
         canvas.drawBitmap(l.photo, matrix, bitmapPaint)
     }
 
-    private fun scene(canvas: Canvas, w: Int, h: Int, id: String, scale: Float, shift: Float) {
-        photo(canvas, w, h, id, false, scale, shift)
+    private fun scene(canvas: Canvas, w: Int, h: Int, id: String, scale: Float) {
+        photo(canvas, w, h, id, false, scale, 0f)
         drawClock(canvas, w, h)
-        if (store.depth) photo(canvas, w, h, id, true, scale, shift)
+        if (store.depth) photo(canvas, w, h, id, true, scale, 0f)
     }
 
     private fun photo(canvas: Canvas, w: Int, h: Int, id: String, cut: Boolean, grow: Float, shift: Float) {
@@ -189,7 +260,7 @@ class Renderer(private val context: Context, private val store: Store) {
             Font("Serif", "Playfair.ttf", 700), Font("Round", "Righteous.ttf"), Font("Retro", "Monoton.ttf"),
             Font("Script", "Lobster.ttf"), Font("Cursive", "Pacifico.ttf"), Font("Tech", "Orbitron.ttf", 700),
             Font("Wide", "Audiowide.ttf"))
-        val TRANSITIONS = listOf("Fade", "Zoom", "Slide")
+        val TRANSITIONS = listOf("Fade", "Zoom", "Slide", "Parallax", "Wipe", "Circle", "Flip", "Blinds")
         val STYLES = listOf("Fill", "Shadow", "Outline", "Glass", "Neon", "Gradient")
     }
 }

@@ -79,7 +79,7 @@ class MainActivity : Activity() {
     private fun show(index: Int) {
         tab = index
         view.showHome = index == HOME
-        view.showClockGuide = index == CLOCK && !store.onlyAppClock
+        view.showClockGuide = index == CLOCK && !onlyClockOn()
         tabs.removeAllViews()
         listOf("Photos", "Clock", "Style", "Tilt", "Home").forEachIndexed { i, name ->
             val chip = Ui.chip(this, name, i == tab) { show(i) }
@@ -108,7 +108,7 @@ class MainActivity : Activity() {
         body.addView(Ui.row(this, cells))
         body.addView(Ui.note(this, message.ifEmpty {
             if (store.ids.isEmpty()) "+ nokki photos add cheyyi (enni aina)"
-            else "Preview meeda drag = move, 2 fingers = zoom. Tap = panel hide."
+            else "Photo ${store.current + 1} / ${store.ids.size}. Drag = move, 2 fingers = zoom. Tap = panel hide."
         }))
         val id = currentId() ?: return
         val actions = mutableListOf<View>(
@@ -136,13 +136,10 @@ class MainActivity : Activity() {
             store.clockStretch = 0.8f + it * 2.2f; view.invalidate()
         })
         body.addView(Ui.row(this, listOf(
-            Ui.chip(this, "Mana clock matrame (phone clock hide)", store.onlyAppClock) { setOnlyAppClock(!store.onlyAppClock) })))
-        body.addView(Ui.note(this, if (store.onlyAppClock)
-            "ON. Lock screen raakapothe: App info > Battery lo auto launch + foreground activity allow cheyyi."
-        else "Off unte phone sonta clock kuda kanipisthundi."))
-        if (store.onlyAppClock) body.addView(Ui.row(this, listOf(Ui.chip(this, "App info", false) {
-            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-        })))
+            Ui.chip(this, "Mana clock matrame (phone clock hide)", onlyClockOn()) { setOnlyAppClock(!onlyClockOn()) })))
+        body.addView(Ui.note(this, if (onlyClockOn())
+            "ON. Screen off chesi on chey. Raakapothe Accessibility lo TiltWall off chesi malli on chey."
+        else "On cheyyadaniki Accessibility lo 'TiltWall lock screen' allow cheyyali."))
     }
 
     private fun styleTab() {
@@ -165,13 +162,15 @@ class MainActivity : Activity() {
     }
 
     private fun changeTab() {
-        body.addView(Ui.note(this, "Phone ni entha vanchithe photo antha maarutundi. Left = next, right = previous."))
+        body.addView(Ui.note(this, "Phone ni entha vanchithe photo antha maarutundi."))
         body.addView(Ui.row(this, listOf(
-            Ui.chip(this, "Kotha photo ne unchu", store.keepNew) { setKeep(true) },
-            Ui.chip(this, "Straight chesthe modati photo", !store.keepNew) { setKeep(false) })))
-        body.addView(Ui.row(this, Renderer.TRANSITIONS.mapIndexed { i, name ->
-            Ui.chip(this, name, i == store.transition) { store.transition = i; refresh(); view.step(1) }
-        }))
+            Ui.chip(this, "Etu vanchina next", store.bothNext) { setBothNext(true) },
+            Ui.chip(this, "Left next, right venakki", !store.bothNext) { setBothNext(false) })))
+        Renderer.TRANSITIONS.withIndex().chunked(4).forEach { line ->
+            body.addView(Ui.row(this, line.map { (i, name) ->
+                Ui.chip(this, name, i == store.transition) { store.transition = i; refresh(); view.step(1) }
+            }))
+        }
         body.addView(Ui.slider(this, "Tilt", (30f - store.threshold) / 22f) {
             store.threshold = 30f - it * 22f
             restartSensor()
@@ -180,8 +179,8 @@ class MainActivity : Activity() {
         body.addView(Ui.note(this, LockDiag(this).summary()))
     }
 
-    private fun setKeep(keep: Boolean) {
-        store.keepNew = keep
+    private fun setBothNext(both: Boolean) {
+        store.bothNext = both
         restartSensor()
         refresh()
     }
@@ -189,7 +188,7 @@ class MainActivity : Activity() {
     private fun restartSensor() {
         sensor.stop()
         view.stopChange()
-        sensor.start(store.threshold, store.keepNew)
+        sensor.start(store.threshold, store.bothNext)
         view.invalidate()
     }
 
@@ -294,18 +293,15 @@ class MainActivity : Activity() {
         view.invalidate()
     }
 
-    private var wantOnlyClock = false
+    private fun onlyClockOn() = store.onlyAppClock && LockOverlayService.isEnabled(this)
 
     private fun setOnlyAppClock(on: Boolean) {
-        val service = Intent(this, LockService::class.java)
-        if (on && !Settings.canDrawOverlays(this)) {
-            wantOnlyClock = true
-            toast("'Display over other apps' lo TiltWall allow chesi back raa")
-            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        store.onlyAppClock = on
+        if (on && !LockOverlayService.isEnabled(this)) {
+            toast("Accessibility lo 'TiltWall lock screen' ON chesi back raa")
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             return
         }
-        store.onlyAppClock = on
-        if (on) startForegroundService(service) else stopService(service)
         refresh()
     }
 
@@ -368,15 +364,9 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         goFullScreen()
-        if (wantOnlyClock) {
-            wantOnlyClock = false
-            if (Settings.canDrawOverlays(this)) setOnlyAppClock(true)
-        }
-        // Restart the service if the phone had killed it.
-        if (store.onlyAppClock && Settings.canDrawOverlays(this)) startForegroundService(Intent(this, LockService::class.java))
         refresh()
         setButton.text = if (isActive()) "✓ Wallpaper set" else "Set wallpaper"
-        sensor.start(store.threshold, store.keepNew)
+        sensor.start(store.threshold, store.bothNext)
         view.invalidate()
     }
 

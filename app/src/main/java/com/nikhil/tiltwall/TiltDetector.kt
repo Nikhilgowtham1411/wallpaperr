@@ -5,13 +5,13 @@ import kotlin.math.atan2
 import kotlin.math.sqrt
 
 /**
- * Follows the roll of the phone, measured from how it is being held. [progress] tracks the hand:
- * 0 at rest, towards +1 with the left edge down (next photo), towards -1 with the right edge down.
+ * Follows the roll of the phone, measured from how it is being held. [progress] tracks the hand,
+ * 0 at rest and 1 at a full tilt, which commits one step; the phone must then come back.
  *
- * With [keep] on, a full tilt commits one step and the phone must come back before another.
- * With it off, nothing is committed: coming back to rest brings the first photo back.
+ * With [bothNext], a tilt to either side goes to the next photo, so rocking the phone walks through
+ * all of them. Without it, left edge down is next and right edge down is previous.
  */
-class TiltDetector(var threshold: Float = 18f, var keep: Boolean = true) {
+class TiltDetector(var threshold: Float = 18f, var bothNext: Boolean = true) {
     var progress = 0f
         private set
     private var armed = true
@@ -41,13 +41,13 @@ class TiltDetector(var threshold: Float = 18f, var keep: Boolean = true) {
             if (abs(roll - rest) < threshold / 3) armed = true
             return 0
         }
-        if (keep && abs(away) >= threshold) {
+        val direction = if (bothNext || away > 0) 1 else -1
+        if (abs(away) >= threshold) {
             armed = false
             progress = 0f
-            return if (away > 0) 1 else -1
+            return direction
         }
-        val t = ((abs(away) - DEAD) / (threshold - DEAD)).coerceIn(0f, 1f)
-        progress = if (away > 0) t else -t
+        progress = direction * ((abs(away) - DEAD) / (threshold - DEAD)).coerceIn(0f, 1f)
         return 0
     }
 

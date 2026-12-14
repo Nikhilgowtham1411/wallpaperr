@@ -27,7 +27,7 @@ class Store(private val context: Context) {
     var showDate by BoolPref("date", true)
     var depth by BoolPref("depth", true)
     var transition by IntPref("transition", 0)
-    var keepNew by BoolPref("keep", true)
+    var bothNext by BoolPref("bothNext", true)
     var onlyAppClock by BoolPref("onlyClock", false)
     var threshold by FloatPref("threshold", 18f)
 
