@@ -62,6 +62,8 @@ def type_pin():
 adb("install", "-r", "TiltWall.apk")
 adb("logcat", "-c")
 adb("shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed")
+# A slow CI machine can make the launcher hang; its dialog would cover the app.
+adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
 adb("shell", "run-as", PKG, "mkdir", "-p", "files", "shared_prefs")
 colours = [(130,170,120), (200,150,120), (80,110,180), (170,90,150), (190,180,70), (60,150,160), (180,80,70)]
 ids = [f"p{i}" for i in range(7)]
