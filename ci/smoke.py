@@ -42,7 +42,7 @@ def tilt(degrees, name=None, wait=3):
     x, y = 9.81 * math.sin(math.radians(degrees)), 9.81 * math.cos(math.radians(degrees))
     adb("emu", "sensor", "set", "acceleration", f"{x:.2f}:{y:.2f}:0")
     if name: shot(name, wait)
-    else: time.sleep(1.5)
+    else: time.sleep(2.5)  # the emulator delivers sensor changes unevenly
 
 def current():
     m = re.search(r'name="current" value="(\d+)"', adb("shell", "run-as", PKG, "cat", "shared_prefs/tiltwall.xml"))
