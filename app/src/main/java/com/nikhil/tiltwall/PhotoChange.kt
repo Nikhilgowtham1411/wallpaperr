@@ -1,37 +1,59 @@
 package com.nikhil.tiltwall
 
-import android.animation.ValueAnimator
 import android.graphics.Canvas
-import android.view.animation.PathInterpolator
+import android.view.Choreographer
+import kotlin.math.abs
 
-/** Runs the animated change from one photo to the next; always plays through to the end. */
+/**
+ * What is on screen between two photos. [shown] is how far towards the next (+) or previous (-)
+ * photo the picture is, and it eases towards the tilt every frame so it moves smoothly.
+ */
 class PhotoChange(private val store: Store, private val redraw: () -> Unit) {
-    private var from: String? = null
-    private var t = 1f
-    private var direction = 1
-    private var animator: ValueAnimator? = null
+    private var shown = 0f
+    private var target = 0f
+    private var scheduled = false
 
-    fun step(delta: Int) {
-        val before = store.ids.getOrNull(store.current) ?: return
-        store.step(delta)
-        if (store.ids.getOrNull(store.current) == before) return
-        animator?.cancel()
-        from = before
-        direction = delta
-        t = 0f
-        animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 520
-            interpolator = PathInterpolator(0.25f, 0.1f, 0.2f, 1f)
-            addUpdateListener { t = it.animatedValue as Float; redraw() }
-            start()
+    private val frame = Choreographer.FrameCallback {
+        scheduled = false
+        shown += (target - shown) * 0.22f
+        if (abs(target - shown) < 0.004f) shown = target else schedule()
+        redraw()
+    }
+
+    private fun schedule() {
+        if (!scheduled) {
+            scheduled = true
+            Choreographer.getInstance().postFrameCallback(frame)
         }
     }
 
-    fun stop() {
-        animator?.cancel()
-        from = null
-        t = 1f
+    /** A reading from the tilt sensor. */
+    fun tilt(step: Int, progress: Float) {
+        if (step != 0) commit(step)
+        target = progress
+        if (abs(target - shown) >= 0.004f) schedule()
     }
 
-    fun draw(renderer: Renderer, canvas: Canvas, w: Int, h: Int) = renderer.draw(canvas, w, h, from, t, direction)
+    /** A change asked for by hand, played as one smooth move. */
+    fun step(delta: Int) {
+        commit(delta)
+        target = 0f
+        schedule()
+    }
+
+    private fun commit(delta: Int) {
+        val before = store.current
+        store.step(delta)
+        // Seen from the new photo, the same picture is one whole step back, so nothing jumps.
+        if (store.current != before) shown = (shown - delta).coerceIn(-1f, 1f)
+    }
+
+    fun stop() {
+        if (scheduled) Choreographer.getInstance().removeFrameCallback(frame)
+        scheduled = false
+        shown = 0f
+        target = 0f
+    }
+
+    fun draw(renderer: Renderer, canvas: Canvas, w: Int, h: Int) = renderer.draw(canvas, w, h, shown)
 }

@@ -27,7 +27,7 @@ class TiltWallpaperService : WallpaperService() {
         private val power = getSystemService(PowerManager::class.java)
         private val diag = LockDiag(context)
         private val change = PhotoChange(store) { draw() }
-        private val changer = Changer(context, store) { change.step(it) }
+        private val changer = Changer(context, store) { step, progress -> change.tilt(step, progress) }
         private val handler = Handler(Looper.getMainLooper())
         private var locked = true
         private var width = 0
@@ -57,7 +57,6 @@ class TiltWallpaperService : WallpaperService() {
                         // Get the next lock picture ready before the screen comes back on.
                         rest()
                         locked = true
-                        if (!isPreview) Changer.onScreenOff(store)
                         draw()
                     }
                     Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> look()

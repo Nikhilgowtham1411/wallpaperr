@@ -31,7 +31,6 @@ class LockActivity : Activity() {
                 Intent.ACTION_SCREEN_OFF -> {
                     changer.stop()
                     view.stopChange()
-                    Changer.onScreenOff(store)
                     view.invalidate()
                 }
             }
@@ -47,7 +46,7 @@ class LockActivity : Activity() {
         setShowWhenLocked(true)
         store = Store(this)
         view = WallView(this, store)
-        changer = Changer(this, store) { view.step(it) }
+        changer = Changer(this, store) { step, progress -> view.tilt(step, progress) }
         view.setOnTouchListener { _, e ->
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> downY = e.y

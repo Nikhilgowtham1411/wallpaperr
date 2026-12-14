@@ -47,7 +47,7 @@ for name, sky, body in [("a", (130, 170, 120), (30, 30, 40)), ("b", (200, 150, 1
     push(f"photo_{name}.jpg", f"photo_{name}.jpg")
     push(f"cut_{name}.png", f"cut_{name}.png")
 with open("prefs.xml", "w") as f:
-    f.write('<?xml version="1.0" encoding="utf-8"?><map><string name="ids">a,b,a2,b2,a3,b3</string><int name="slide" value="0" /><boolean name="wake" value="false" /></map>')
+    f.write('<?xml version="1.0" encoding="utf-8"?><map><string name="ids">a,b,a2,b2,a3,b3</string></map>')
 for copy, source in [("a2","a"),("b2","b"),("a3","a"),("b3","b")]:
     push(f"photo_{source}.jpg", f"photo_{copy}.jpg")
     push(f"cut_{source}.png", f"cut_{copy}.png")
@@ -80,8 +80,8 @@ tap("Clock")
 shot("2_clock")
 tap("Style")
 shot("3_style")
-tap("Change")
-shot("4_change_tab")
+tap("Tilt")
+shot("4_tilt_tab")
 tap("Home")
 shot("4b_home_tab")
 tap("Set wallpaper")
@@ -97,6 +97,8 @@ adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
 time.sleep(4)
 adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
 tilt(0, "8_lock")
+tilt(11, "8b_lock_half_tilt")
+tilt(0, "8c_lock_back")
 tilt(30, "9_lock_left_tilt")
 tilt(0, "10_lock_level")
 tilt(-30, "11_lock_right_tilt")
@@ -127,18 +129,6 @@ def current():
     xml = adb("shell", "run-as", PKG, "cat", "shared_prefs/tiltwall.xml")
     m = re.search(r'name="current" value="(\d+)"', xml)
     return int(m.group(1)) if m else 0
-
-# Slideshow on the locked wallpaper.
-adb("shell", "am", "start", "-W", "-n", f"{PKG}/.MainActivity")
-tap("Change")
-tap("3 sec")
-adb("shell", "input", "keyevent", "KEYCODE_HOME")
-sleep_wake()
-before = current(); time.sleep(8); after = current()
-print("slideshow moved:", before, "->", after)
-if before == after:
-    sys.exit("slideshow did not move on the lock screen")
-unlock()
 
 # Only-app-clock mode covers the system clock.
 adb("shell", "appops", "set", PKG, "SYSTEM_ALERT_WINDOW", "allow")

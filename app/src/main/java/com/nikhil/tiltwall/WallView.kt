@@ -21,6 +21,7 @@ class WallView(context: Context, val store: Store) : View(context) {
     }
 
     fun step(delta: Int) = change.step(delta)
+    fun tilt(step: Int, progress: Float) = change.tilt(step, progress)
     fun stopChange() = change.stop()
 
     override fun onDraw(canvas: Canvas) {

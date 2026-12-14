@@ -40,7 +40,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         store = Store(this)
         view = WallView(this, store)
-        sensor = TiltSensor(this) { if (tab != HOME) view.step(it) }
+        sensor = TiltSensor(this) { step, progress -> if (tab != HOME) view.tilt(step, progress) }
 
         val root = FrameLayout(this)
         root.addView(view, FrameLayout.LayoutParams(-1, -1))
@@ -81,7 +81,7 @@ class MainActivity : Activity() {
         view.showHome = index == HOME
         view.showClockGuide = index == CLOCK && !store.onlyAppClock
         tabs.removeAllViews()
-        listOf("Photos", "Clock", "Style", "Change", "Home").forEachIndexed { i, name ->
+        listOf("Photos", "Clock", "Style", "Tilt", "Home").forEachIndexed { i, name ->
             val chip = Ui.chip(this, name, i == tab) { show(i) }
             chip.setPadding(0, dp(9), 0, dp(9))
             tabs.addView(chip, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(3), 0, dp(3), dp(6)) })
@@ -165,22 +165,32 @@ class MainActivity : Activity() {
     }
 
     private fun changeTab() {
-        body.addView(Ui.note(this, "Slideshow: lock screen on unnappudu entha sepatiki photo maaralo"))
-        body.addView(Ui.row(this, listOf(0, 3, 5, 10, 30).map { s ->
-            Ui.chip(this, if (s == 0) "Off" else "$s sec", s == store.slideSeconds) { store.slideSeconds = s; refresh() }
-        }))
+        body.addView(Ui.note(this, "Phone ni entha vanchithe photo antha maarutundi. Left = next, right = previous."))
         body.addView(Ui.row(this, listOf(
-            Ui.chip(this, "Screen on ayina prati sari", store.changeOnWake) { store.changeOnWake = !store.changeOnWake; refresh() },
-            Ui.chip(this, "Tilt", store.tilt) { store.tilt = !store.tilt; refresh() })))
+            Ui.chip(this, "Kotha photo ne unchu", store.keepNew) { setKeep(true) },
+            Ui.chip(this, "Straight chesthe modati photo", !store.keepNew) { setKeep(false) })))
         body.addView(Ui.row(this, Renderer.TRANSITIONS.mapIndexed { i, name ->
             Ui.chip(this, name, i == store.transition) { store.transition = i; refresh(); view.step(1) }
         }))
         body.addView(Ui.slider(this, "Tilt", (30f - store.threshold) / 22f) {
             store.threshold = 30f - it * 22f
-            sensor.stop(); sensor.start(store.threshold)
+            restartSensor()
         })
-        val diag = LockDiag(this)
-        body.addView(Ui.note(this, diag.summary()))
+        body.addView(Ui.note(this, "Slider right ki = koncham vanchina maarutundi"))
+        body.addView(Ui.note(this, LockDiag(this).summary()))
+    }
+
+    private fun setKeep(keep: Boolean) {
+        store.keepNew = keep
+        restartSensor()
+        refresh()
+    }
+
+    private fun restartSensor() {
+        sensor.stop()
+        view.stopChange()
+        sensor.start(store.threshold, store.keepNew)
+        view.invalidate()
     }
 
     private fun homeTab() {
@@ -366,7 +376,7 @@ class MainActivity : Activity() {
         if (store.onlyAppClock && Settings.canDrawOverlays(this)) startForegroundService(Intent(this, LockService::class.java))
         refresh()
         setButton.text = if (isActive()) "✓ Wallpaper set" else "Set wallpaper"
-        sensor.start(store.threshold)
+        sensor.start(store.threshold, store.keepNew)
         view.invalidate()
     }
 

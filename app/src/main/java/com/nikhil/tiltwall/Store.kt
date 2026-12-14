@@ -27,11 +27,9 @@ class Store(private val context: Context) {
     var showDate by BoolPref("date", true)
     var depth by BoolPref("depth", true)
     var transition by IntPref("transition", 0)
-    var tilt by BoolPref("tilt", true)
-    var slideSeconds by IntPref("slide", 5)
-    var changeOnWake by BoolPref("wake", true)
+    var keepNew by BoolPref("keep", true)
     var onlyAppClock by BoolPref("onlyClock", false)
-    var threshold by FloatPref("threshold", 16f)
+    var threshold by FloatPref("threshold", 18f)
 
     // One clock for all photos, so it stays still while the photos change behind it.
     var clockX by FloatPref("cx", 0.5f)

@@ -23,7 +23,7 @@ class Renderer(private val context: Context, private val store: Store) {
 
     private class Layers(val photo: Bitmap, val cutout: Bitmap?, val stamp: Long)
 
-    private val cache = LruCache<String, Layers>(3)
+    private val cache = LruCache<String, Layers>(4)
     private val loader = Executors.newSingleThreadExecutor()
     private var home: Layers? = null
     private var homePath = ""
@@ -53,40 +53,40 @@ class Renderer(private val context: Context, private val store: Store) {
         return Layers(photo, cutBitmap, stamp).also { cache.put(id, it) }
     }
 
-    /**
-     * The lock picture. While a change is running, [from] is the photo being left and [t] goes 0..1;
-     * [direction] is +1 for next and -1 for previous.
-     */
-    fun draw(canvas: Canvas, w: Int, h: Int, from: String? = null, t: Float = 1f, direction: Int = 1) {
+    /** The lock picture, [progress] -1..1 of the way to the previous or next photo. */
+    fun draw(canvas: Canvas, w: Int, h: Int, progress: Float) {
         canvas.drawColor(Color.BLACK)
-        val id = store.ids.getOrNull(store.current)
-        if (id == null) {
+        val ids = store.ids
+        if (ids.isEmpty()) {
             drawClock(canvas, w, h)
             return
         }
-        if (from == null || t >= 1f) {
+        val id = ids[store.current]
+        val t = kotlin.math.abs(progress).coerceAtMost(1f)
+        if (t == 0f || ids.size < 2) {
             scene(canvas, w, h, id, 1f, 0f)
             preload()
             return
         }
+        val direction = if (progress > 0) 1 else -1
+        val other = ids[Math.floorMod(store.current + direction, ids.size)]
         val kind = TRANSITIONS[store.transition.coerceIn(0, TRANSITIONS.size - 1)]
         val slide = if (kind == "Slide") w.toFloat() * direction else 0f
-        scene(canvas, w, h, from, 1f, -slide * t)
+        scene(canvas, w, h, id, 1f, -slide * t)
         // Each scene is composed whole and then faded, so the clock never shows through the subject.
-        val alpha = if (kind == "Slide") 255 else (t * 255).toInt()
-        val save = canvas.saveLayerAlpha(if (kind == "Slide") slide * (1 - t) else 0f, 0f,
-            if (kind == "Slide") slide * (1 - t) + w else w.toFloat(), h.toFloat(), alpha)
-        scene(canvas, w, h, id, if (kind == "Zoom") 1f + 0.12f * (1 - t) else 1f, slide * (1 - t))
+        val left = slide * (1 - t)
+        val save = canvas.saveLayerAlpha(left, 0f, left + w, h.toFloat(), if (kind == "Slide") 255 else (t * 255).toInt())
+        scene(canvas, w, h, other, if (kind == "Zoom") 1f + 0.1f * (1 - t) else 1f, left)
         canvas.restoreToCount(save)
     }
 
-    /** Decodes the neighbouring photos ahead of time so a change starts without a stall. */
+    /** Decodes the neighbouring photos ahead of time so a tilt either way starts without a stall. */
     private fun preload() {
         val ids = store.ids
         if (ids.size < 2) return
-        val next = ids[Math.floorMod(store.current + 1, ids.size)]
-        if (cache.get(next) != null) return
-        loader.execute { layers(next) }
+        listOf(1, -1).map { ids[Math.floorMod(store.current + it, ids.size)] }
+            .filter { cache.get(it) == null }
+            .forEach { loader.execute { layers(it) } }
     }
 
     fun drawHome(canvas: Canvas, w: Int, h: Int) {
@@ -189,7 +189,7 @@ class Renderer(private val context: Context, private val store: Store) {
             Font("Serif", "Playfair.ttf", 700), Font("Round", "Righteous.ttf"), Font("Retro", "Monoton.ttf"),
             Font("Script", "Lobster.ttf"), Font("Cursive", "Pacifico.ttf"), Font("Tech", "Orbitron.ttf", 700),
             Font("Wide", "Audiowide.ttf"))
-        val TRANSITIONS = listOf("Zoom", "Fade", "Slide")
+        val TRANSITIONS = listOf("Fade", "Zoom", "Slide")
         val STYLES = listOf("Fill", "Shadow", "Outline", "Glass", "Neon", "Gradient")
     }
 }
