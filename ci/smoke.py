@@ -177,13 +177,18 @@ def cpu_ticks():
 def awake():
     return "mWakefulness=Awake" in adb("shell", "dumpsys", "power")
 
-def rest_test():
+def cpu_at(degrees):
     sleep_wake()
-    tilt(6)
-    start = cpu_ticks()
-    began = time.time()
+    tilt(degrees)
+    start, began = cpu_ticks(), time.time()
     time.sleep(5)
-    print(f"cpu while resting tilted on lock screen: {(cpu_ticks() - start) / (time.time() - began):.1f}% of one core")
+    print(f"cpu on lock screen held at {degrees} degrees: {(cpu_ticks() - start) / (time.time() - began):.1f}% of one core")
+
+def rest_test():
+    cpu_at(0)
+    cpu_at(2)
+    cpu_at(6)
+    began = time.time() - 5
     while awake() and time.time() - began < 60:
         time.sleep(1)
     print(f"lock screen stayed lit about {time.time() - began:.0f}s more; still awake: {awake()}")
