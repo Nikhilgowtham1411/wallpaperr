@@ -113,7 +113,13 @@ class MainActivity : Activity() {
         val id = currentId() ?: return
         val actions = mutableListOf<View>(
             Ui.chip(this, "◀ Mundhuki", false) { view.stopChange(); store.moveEarlier(id); refresh() },
-            Ui.chip(this, "Reset position", false) { store.setTransform(id, 1f, 0f, 0f); view.invalidate() },
+            Ui.chip(this, "Full photo", store.zoom(id) < 0.999f) {
+                val zoom = if (store.zoom(id) < 0.999f) 1f else store.fitZoom(id, view.width, view.height)
+                store.setTransform(id, zoom, 0f, 0f)
+                view.invalidate()
+                refresh()
+            },
+            Ui.chip(this, "Reset position", false) { store.setTransform(id, 1f, 0f, 0f); view.invalidate(); refresh() },
             Ui.chip(this, "Depth effect", store.depth) { store.depth = !store.depth; refresh() })
         if (store.ids.any { !store.cutout(it).exists() }) actions.add(Ui.chip(this, "Depth retry", false) { segment() })
         body.addView(Ui.row(this, actions))
@@ -171,8 +177,8 @@ class MainActivity : Activity() {
                 Ui.chip(this, name, i == store.transition) { store.transition = i; refresh(); view.step(1) }
             }))
         }
-        body.addView(Ui.slider(this, "Tilt", (30f - store.threshold) / 22f) {
-            store.threshold = 30f - it * 22f
+        body.addView(Ui.slider(this, "Tilt", (24f - store.threshold) / 20f) {
+            store.threshold = 24f - it * 20f
             restartSensor()
         })
         body.addView(Ui.note(this, "Slider right ki = koncham vanchina maarutundi"))
@@ -249,7 +255,7 @@ class MainActivity : Activity() {
             override fun onScale(d: ScaleGestureDetector): Boolean {
                 if (tab == CLOCK) store.clockSize = (store.clockSize * d.scaleFactor).coerceIn(0.12f, 0.6f)
                 else currentId()?.let {
-                    if (tab != HOME) store.setTransform(it, (store.zoom(it) * d.scaleFactor).coerceIn(1f, 5f),
+                    if (tab != HOME) store.setTransform(it, (store.zoom(it) * d.scaleFactor).coerceIn(store.fitZoom(it, view.width, view.height), 5f),
                         store.offsetX(it), store.offsetY(it))
                 }
                 view.invalidate()
@@ -286,8 +292,8 @@ class MainActivity : Activity() {
             store.clockY = (store.clockY + dy).coerceIn(0.08f, 0.95f)
         } else {
             val id = currentId() ?: return
-            val limit = store.zoom(id)
-            store.setTransform(id, limit,
+            val limit = maxOf(store.zoom(id), 1f)
+            store.setTransform(id, store.zoom(id),
                 (store.offsetX(id) + dx).coerceIn(-limit, limit), (store.offsetY(id) + dy).coerceIn(-limit, limit))
         }
         view.invalidate()

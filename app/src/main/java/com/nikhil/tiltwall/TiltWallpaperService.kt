@@ -132,6 +132,8 @@ class TiltWallpaperService : WallpaperService() {
             val holder = surfaceHolder
             val canvas = try { holder.lockHardwareCanvas() } catch (e: Exception) { null } ?: return
             try {
+                // With our own lock screen on, only that draws a clock; a second one would sit beside the phone's.
+                renderer.withClock = isPreview || !(store.onlyAppClock && LockOverlayService.isEnabled(context))
                 if (locked) change.draw(renderer, canvas, width, height)
                 else renderer.drawHome(canvas, width, height)
             } finally {

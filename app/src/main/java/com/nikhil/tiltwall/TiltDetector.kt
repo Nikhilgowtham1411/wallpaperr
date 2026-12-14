@@ -35,7 +35,9 @@ class TiltDetector(var threshold: Float = 18f, var bothNext: Boolean = true) {
         fz += SMOOTH * (z - fz)
         val roll = roll()
         val away = roll - rest
-        rest += (if (abs(away) < DEAD) FOLLOW else FOLLOW_TILTED) * away
+        // The still zone shrinks along with a small threshold, so little tilts keep their full travel.
+        val dead = minOf(DEAD, threshold * 0.25f)
+        rest += (if (abs(away) < dead) FOLLOW else FOLLOW_TILTED) * away
         if (!armed) {
             progress = 0f
             if (abs(roll - rest) < threshold / 3) armed = true
@@ -47,7 +49,7 @@ class TiltDetector(var threshold: Float = 18f, var bothNext: Boolean = true) {
             progress = 0f
             return direction
         }
-        progress = direction * ((abs(away) - DEAD) / (threshold - DEAD)).coerceIn(0f, 1f)
+        progress = direction * ((abs(away) - dead) / (threshold - dead)).coerceIn(0f, 1f)
         return 0
     }
 

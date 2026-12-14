@@ -14,6 +14,12 @@ class TiltDetectorTest {
         return (1..50).map { feed(x, y, 0f) }.filter { it != 0 }
     }
 
+    @Test fun aSmallTiltIsEnoughAtTheDefaultSetting() {
+        val d = TiltDetector(threshold = 9f)
+        d.hold(0.0)
+        assertEquals(listOf(1), d.hold(11.0))
+    }
+
     @Test fun progressFollowsTheHand() {
         val d = TiltDetector()
         d.hold(0.0)

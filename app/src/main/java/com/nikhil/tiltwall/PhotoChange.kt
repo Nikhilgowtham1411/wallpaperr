@@ -74,6 +74,6 @@ class PhotoChange(private val store: Store, private val redraw: () -> Unit) {
 
     private companion object {
         const val STIFFNESS = 140f
-        const val TREMOR = 0.025f
+        const val TREMOR = 0.035f
     }
 }

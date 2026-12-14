@@ -2,6 +2,7 @@ package com.nikhil.tiltwall
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.net.Uri
 import java.io.File
@@ -29,7 +30,7 @@ class Store(private val context: Context) {
     var transition by IntPref("transition", 0)
     var bothNext by BoolPref("bothNext", true)
     var onlyAppClock by BoolPref("onlyClock", false)
-    var threshold by FloatPref("threshold", 18f)
+    var threshold by FloatPref("tilt", 9f)
 
     // One clock for all photos, so it stays still while the photos change behind it.
     var clockX by FloatPref("cx", 0.5f)
@@ -43,6 +44,16 @@ class Store(private val context: Context) {
     fun offsetY(id: String) = prefs.getFloat("oy_$id", 0f)
     fun setTransform(id: String, zoom: Float, x: Float, y: Float) =
         prefs.edit().putFloat("z_$id", zoom).putFloat("ox_$id", x).putFloat("oy_$id", y).apply()
+
+    /** The zoom at which the whole photo fits on a [w] x [h] screen; 1 fills the screen. */
+    fun fitZoom(id: String, w: Int, h: Int): Float {
+        val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(photo(id).path, size)
+        if (size.outWidth <= 0 || size.outHeight <= 0 || w <= 0 || h <= 0) return 1f
+        val x = w.toFloat() / size.outWidth
+        val y = h.toFloat() / size.outHeight
+        return minOf(x, y) / maxOf(x, y)
+    }
 
     fun photo(id: String) = File(context.filesDir, "photo_$id.jpg")
     fun cutout(id: String) = File(context.filesDir, "cut_$id.png")

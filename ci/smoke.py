@@ -102,7 +102,7 @@ shot("2_tilt_tab")
 for n, style in enumerate(["Fade", "Zoom", "Slide", "Parallax", "Wipe", "Circle", "Flip", "Blinds"]):
     tap(style)
     tilt(0)
-    tilt(11, f"3{n}_{style}_part", 2)
+    tilt(5, f"3{n}_{style}_part", 2)
     tilt(0)
 
 # The accessibility lock screen must cover the phone's own clock.
@@ -135,13 +135,33 @@ shot("40_first_frame", 0)
 shot("4_own_lock")
 if not overlay_up():
     sys.exit("own lock screen did not appear")
+size = re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1]
+frames = [b for b in re.split(r"(?=Window #\d+ )", adb("shell", "dumpsys", "window", "windows"))
+          if re.match(r"Window #\d+ Window\{\S+ u0 com\.nikhil\.tiltwall\}", b)]
+frame = re.search(r"mFrame=(\[\d+,\d+\]\[\d+,\d+\])", frames[0]).group(1)
+print("screen", size, "overlay frame", frame)
+if frame != f"[0,0][{size[0]},{size[1]}]":
+    sys.exit("own lock screen does not cover the whole display")
 before = current()
 tilt(30)
 tilt(0, "5_own_lock_tilted")
 print("tilt on own lock:", before, "->", current())
 if current() == before:
     sys.exit("tilt did nothing on the lock screen")
-adb("shell", "input", "swipe", "540", "1900", "540", "300", "250")
+def swipe_cover():
+    adb("shell", "input", "swipe", "540", "1900", "540", "300", "250")
+
+# Swipe, leave the PIN pad alone: our lock screen must come back.
+swipe_cover()
+shot("55_pin_pad", 2)
+if overlay_up():
+    sys.exit("own lock screen stayed after swipe")
+time.sleep(9)
+shot("56_back_from_pin", 0)
+if not overlay_up():
+    sys.exit("own lock screen did not come back from an idle PIN pad")
+# Swipe again and type the PIN straight away, with no second swipe.
+swipe_cover()
 shot("6_after_swipe")
 if overlay_up():
     sys.exit("own lock screen stayed after swipe")
@@ -159,7 +179,7 @@ def awake():
 
 def rest_test():
     sleep_wake()
-    tilt(8)
+    tilt(6)
     start = cpu_ticks()
     began = time.time()
     time.sleep(5)

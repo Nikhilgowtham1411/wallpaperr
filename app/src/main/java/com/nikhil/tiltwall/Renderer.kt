@@ -7,6 +7,7 @@ import android.graphics.Camera
 import android.graphics.Path
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LightingColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -23,8 +24,15 @@ import java.util.concurrent.Executors
 class Renderer(private val context: Context, private val store: Store) {
     class Font(val name: String, val file: String?, val weight: Int = 0)
 
-    private class Layers(val photo: Bitmap, val cutout: Bitmap?, val stamp: Long)
+    private class Layers(val photo: Bitmap, val cutout: Bitmap?, val stamp: Long) {
+        /** Tiny copy that, stretched over the screen, gives a soft background behind a photo shown whole. */
+        val blur: Bitmap by lazy {
+            Bitmap.createScaledBitmap(photo, 24, maxOf(1, 24 * photo.height / photo.width), true)
+        }
+    }
 
+    var withClock = true
+    private val dim = Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = LightingColorFilter(0x808080, 0) }
     private val cache = LruCache<String, Layers>(4)
     private val loader = Executors.newSingleThreadExecutor()
     private var home: Layers? = null
@@ -189,9 +197,16 @@ class Renderer(private val context: Context, private val store: Store) {
         val scale = maxOf(w.toFloat() / l.photo.width, h.toFloat() / l.photo.height) * store.zoom(id)
         val dw = l.photo.width * scale
         val dh = l.photo.height * scale
-        // Offsets are clamped so the photo always covers the screen.
-        val x = ((w - dw) / 2 + store.offsetX(id) * w).coerceIn(w - dw, 0f)
-        val y = ((h - dh) / 2 + store.offsetY(id) * h).coerceIn(h - dh, 0f)
+        // A photo larger than the screen always covers it; a smaller one always stays inside it.
+        val x = ((w - dw) / 2 + store.offsetX(id) * w).coerceIn(minOf(0f, w - dw), maxOf(0f, w - dw))
+        val y = ((h - dh) / 2 + store.offsetY(id) * h).coerceIn(minOf(0f, h - dh), maxOf(0f, h - dh))
+        if (!cut && (dw < w - 1 || dh < h - 1)) {
+            val cover = maxOf(w.toFloat() / l.blur.width, h.toFloat() / l.blur.height)
+            matrix.setScale(cover, cover)
+            matrix.postTranslate((w - l.blur.width * cover) / 2, (h - l.blur.height * cover) / 2)
+            matrix.postTranslate(shift, 0f)
+            canvas.drawBitmap(l.blur, matrix, dim)
+        }
         matrix.setScale(dw / bitmap.width, dh / bitmap.height)
         matrix.postTranslate(x, y)
         matrix.postScale(grow, grow, w / 2f, h / 2f)
@@ -205,7 +220,7 @@ class Renderer(private val context: Context, private val store: Store) {
     private fun format(pattern: String) = SimpleDateFormat(pattern, Locale.getDefault()).format(Date())
 
     private fun drawClock(canvas: Canvas, w: Int, h: Int) {
-        if (!store.showClock) return
+        if (!withClock || !store.showClock) return
         val hours = format(if (DateFormat.is24HourFormat(context)) "HH" else "hh")
         val minutes = format("mm")
         val lines = if (store.stacked) listOf(hours, minutes) else listOf("$hours:$minutes")

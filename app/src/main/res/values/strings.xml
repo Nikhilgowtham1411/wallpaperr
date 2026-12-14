@@ -1,4 +1,4 @@
 <resources>
     <string name="lock_name">TiltWall lock screen</string>
-    <string name="lock_desc">Shows your TiltWall photos and clock over the phone\'s lock screen. It does not read the screen, text or anything you type.</string>
+    <string name="lock_desc">Shows your TiltWall photos and clock over the phone\'s lock screen. When you swipe it up, it swipes up once on the phone\'s lock screen to open the PIN pad. It does not read the screen, text or anything you type.</string>
 </resources>
