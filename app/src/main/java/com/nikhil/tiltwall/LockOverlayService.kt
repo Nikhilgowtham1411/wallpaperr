@@ -51,8 +51,8 @@ class LockOverlayService : AccessibilityService() {
         override fun run() {
             if (!shown) return
             if (screenOn && !keyguard.isKeyguardLocked) return unlocked()
-            if (++ticks % 10 == 0 && callOrAlarm()) return hide()
-            handler.postDelayed(this, 50)
+            if (++ticks % 5 == 0 && callOrAlarm()) return hide()
+            handler.postDelayed(this, if (screenOn) 100 else 500)
         }
     }
 

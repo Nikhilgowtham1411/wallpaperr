@@ -47,7 +47,7 @@ class TiltWallpaperService : WallpaperService() {
                     if (!isPreview) diag.mark("wallpaper")
                     changer.start()
                 } else changer.stop()
-                if (locked && power.isInteractive) handler.postDelayed(this, 50)
+                if (locked && power.isInteractive) handler.postDelayed(this, if (LockState.overlayShowing) 500 else 150)
             }
         }
         private val events = object : BroadcastReceiver() {

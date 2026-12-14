@@ -25,13 +25,15 @@ class TiltSensor(context: Context, private val onTilt: (step: Int, progress: Flo
         if (running || sensor == null) return
         detector.reset()
         alive = false
-        running = manager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME)
+        running = manager.registerListener(this, sensor, SAMPLE_MICROS)
     }
 
     fun stop() {
         if (running) manager.unregisterListener(this)
         running = false
     }
+
+    private companion object { const val SAMPLE_MICROS = 33_000 }
 
     override fun onSensorChanged(e: SensorEvent) {
         alive = true

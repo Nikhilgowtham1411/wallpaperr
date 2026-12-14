@@ -149,6 +149,38 @@ type_pin()
 shot("7_unlocked", 1)
 if overlay_up():
     sys.exit("own lock screen still visible after unlock")
+def cpu_ticks():
+    pid = adb("shell", "pidof", PKG).strip()
+    fields = adb("shell", "cat", f"/proc/{pid}/stat").rsplit(")", 1)[1].split()
+    return int(fields[11]) + int(fields[12])
+
+def awake():
+    return "mWakefulness=Awake" in adb("shell", "dumpsys", "power")
+
+def rest_test():
+    sleep_wake()
+    tilt(8)
+    start = cpu_ticks()
+    began = time.time()
+    time.sleep(5)
+    print(f"cpu while resting tilted on lock screen: {(cpu_ticks() - start) / (time.time() - began):.1f}% of one core")
+    while awake() and time.time() - began < 60:
+        time.sleep(1)
+    print(f"lock screen stayed lit about {time.time() - began:.0f}s more; still awake: {awake()}")
+    tilt(0)
+    adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+    time.sleep(2)
+    adb("shell", "input", "keyevent", "KEYCODE_MENU")
+    time.sleep(1)
+    type_pin()
+
+print("screen timeout setting:", adb("shell", "settings", "get", "system", "screen_off_timeout").strip())
+adb("shell", "settings", "put", "system", "screen_off_timeout", "120000")
+adb("shell", "svc", "power", "stayon", "false")
+adb("shell", "dumpsys", "battery", "unplug")
+rest_test()
+adb("shell", "dumpsys", "battery", "reset")
+
 # Second time round, to be sure it comes back.
 sleep_wake()
 shot("8_own_lock_again")

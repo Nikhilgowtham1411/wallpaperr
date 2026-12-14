@@ -54,7 +54,7 @@ class TiltDetector(var threshold: Float = 18f, var bothNext: Boolean = true) {
     private fun roll() = Math.toDegrees(atan2(fx.toDouble(), sqrt((fy * fy + fz * fz).toDouble()))).toFloat()
 
     private companion object {
-        const val SMOOTH = 0.25f
+        const val SMOOTH = 0.3f
         const val DEAD = 3f
         const val FOLLOW = 0.01f
         const val FOLLOW_TILTED = 0.001f

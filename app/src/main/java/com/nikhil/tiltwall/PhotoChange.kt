@@ -44,6 +44,8 @@ class PhotoChange(private val store: Store, private val redraw: () -> Unit) {
     /** A reading from the tilt sensor. */
     fun tilt(step: Int, progress: Float) {
         if (step != 0) commit(step)
+        // A hand is never perfectly still. Ignoring the tremor lets the screen rest instead of redrawing.
+        if (step == 0 && abs(progress - target) < TREMOR && !(progress == 0f && target != 0f)) return
         target = progress
         if (abs(target - shown) >= 0.003f) schedule()
     }
@@ -70,5 +72,8 @@ class PhotoChange(private val store: Store, private val redraw: () -> Unit) {
 
     fun draw(renderer: Renderer, canvas: Canvas, w: Int, h: Int) = renderer.draw(canvas, w, h, shown)
 
-    private companion object { const val STIFFNESS = 140f }
+    private companion object {
+        const val STIFFNESS = 140f
+        const val TREMOR = 0.025f
+    }
 }
