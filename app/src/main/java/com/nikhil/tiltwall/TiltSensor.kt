@@ -9,9 +9,14 @@ import android.hardware.SensorManager
 /** Listens only between start() and stop(), so the sensor is off while the screen is not visible. */
 class TiltSensor(context: Context, private val onTilt: (step: Int, progress: Float) -> Unit) : SensorEventListener {
     private val manager = context.getSystemService(SensorManager::class.java)
-    // TYPE_GRAVITY fuses the gyroscope where the phone has one.
-    private val sensor = manager.getDefaultSensor(Sensor.TYPE_GRAVITY)
+    // The gyroscope feels every turn of the phone, however it is held; gravity is only the fallback.
+    private val sensor = manager.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
+        ?: manager.getDefaultSensor(Sensor.TYPE_GRAVITY)
         ?: manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+    private var last = 0L
+
+    val usesGyroscope get() = sensor?.type == Sensor.TYPE_GYROSCOPE
+    val away get() = detector.away
     private val detector = TiltDetector()
     private var running = false
 
@@ -25,6 +30,7 @@ class TiltSensor(context: Context, private val onTilt: (step: Int, progress: Flo
         if (running || sensor == null) return
         detector.reset()
         alive = false
+        last = 0L
         running = manager.registerListener(this, sensor, SAMPLE_MICROS)
     }
 
@@ -37,7 +43,11 @@ class TiltSensor(context: Context, private val onTilt: (step: Int, progress: Flo
 
     override fun onSensorChanged(e: SensorEvent) {
         alive = true
-        val step = detector.feed(e.values[0], e.values[1], e.values[2])
+        val step = if (e.sensor.type == Sensor.TYPE_GYROSCOPE) {
+            val seconds = if (last == 0L) 0f else minOf((e.timestamp - last) / 1e9f, 0.1f)
+            last = e.timestamp
+            detector.turn(e.values[1], e.values[2], seconds)
+        } else detector.feed(e.values[0], e.values[1], e.values[2])
         onTilt(step, detector.progress)
     }
 

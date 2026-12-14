@@ -20,6 +20,20 @@ class TiltDetectorTest {
         assertEquals(listOf(1), d.hold(11.0))
     }
 
+    /** Turns the phone about its long axis, then holds still; returns the steps produced. */
+    private fun TiltDetector.twist(degrees: Double): List<Int> {
+        val rate = (-Math.toRadians(degrees) / 0.5).toFloat()
+        return (1..15).map { turn(rate, 0f, 1f / 30) }.plus((1..15).map { turn(0f, 0f, 1f / 30) }).filter { it != 0 }
+    }
+
+    @Test fun turningAnUprightPhoneChangesPhotosBothWays() {
+        val d = TiltDetector(threshold = 14f)
+        d.twist(0.0)
+        assertEquals(listOf(1), d.twist(20.0))
+        assertEquals(emptyList<Int>(), d.twist(-20.0))
+        assertEquals(listOf(1), d.twist(-20.0))
+    }
+
     @Test fun progressFollowsTheHand() {
         val d = TiltDetector()
         d.hold(0.0)

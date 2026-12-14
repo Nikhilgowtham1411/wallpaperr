@@ -41,9 +41,18 @@ def push(local, name):
     adb("push", local, f"/data/local/tmp/{name}")
     adb("shell", "run-as", PKG, "cp", f"/data/local/tmp/{name}", f"files/{name}")
 
+angle = 0.0
+
 def tilt(degrees, name=None, wait=3):
-    x, y = 9.81 * math.sin(math.radians(degrees)), 9.81 * math.cos(math.radians(degrees))
-    adb("emu", "sensor", "set", "acceleration", f"{x:.2f}:{y:.2f}:0")
+    """Turns the upright phone about its long axis: gravity does not change, only the gyroscope sees it."""
+    global angle
+    adb("emu", "sensor", "set", "acceleration", "0:9.81:0")
+    if degrees != angle:
+        seconds = 0.8
+        adb("emu", "sensor", "set", "gyroscope", f"0:{-math.radians(degrees - angle) / seconds:.3f}:0")
+        time.sleep(seconds)
+        adb("emu", "sensor", "set", "gyroscope", "0:0:0")
+        angle = degrees
     if name: shot(name, wait)
     else: time.sleep(2.5)  # the emulator delivers sensor changes unevenly
 
@@ -105,7 +114,7 @@ shot("2_tilt_tab")
 for n, style in enumerate(["Fade", "Zoom", "Slide", "Parallax", "Wipe", "Circle", "Flip", "Blinds"]):
     tap(style)
     tilt(0)
-    tilt(5, f"3{n}_{style}_part", 2)
+    tilt(8, f"3{n}_{style}_part", 1)
     tilt(0)
 
 # The accessibility lock screen must cover the phone's own clock.
@@ -189,8 +198,8 @@ def cpu_at(degrees):
 
 def rest_test():
     cpu_at(0)
-    cpu_at(2)
-    cpu_at(6)
+    cpu_at(3)
+    cpu_at(8)
     began = time.time() - 5
     while awake() and time.time() - began < 60:
         time.sleep(1)

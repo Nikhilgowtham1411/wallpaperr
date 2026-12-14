@@ -35,12 +35,18 @@ class MainActivity : Activity() {
     private lateinit var setButton: TextView
     private var tab = 0
     private var message = ""
+    private var reading: TextView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = Store(this)
         view = WallView(this, store)
-        sensor = TiltSensor(this) { step, progress -> if (tab != HOME) view.tilt(step, progress) }
+        sensor = TiltSensor(this) { step, progress ->
+            if (tab != HOME) view.tilt(step, progress)
+            // Live reading, so it is plain whether this phone's sensor is reacting.
+            if (tab == CHANGE) reading?.text = "Ippudu tilt: ${Math.round(abs(sensor.away))}° / ${Math.round(store.threshold)}°" +
+                if (sensor.usesGyroscope) " (gyroscope)" else " (accelerometer)"
+        }
 
         val root = FrameLayout(this)
         root.addView(view, FrameLayout.LayoutParams(-1, -1))
@@ -50,7 +56,7 @@ class MainActivity : Activity() {
             setPadding(dp(16), dp(30), dp(12), 0)
         }
         top.addView(TextView(this).apply {
-            text = "TiltWall"
+            text = "TiltWall ${packageManager.getPackageInfo(packageName, 0).versionName}"
             textSize = 17f
             setTextColor(Color.WHITE)
             setShadowLayer(8f, 0f, 0f, Color.BLACK)
@@ -169,6 +175,8 @@ class MainActivity : Activity() {
 
     private fun changeTab() {
         body.addView(Ui.note(this, "Phone ni entha vanchithe photo antha maarutundi."))
+        reading = Ui.note(this, "Phone ni left/right ki tippu...").apply { textSize = 16f; setTextColor(Color.WHITE) }
+        body.addView(reading)
         body.addView(Ui.row(this, listOf(
             Ui.chip(this, "Etu vanchina next", store.bothNext) { setBothNext(true) },
             Ui.chip(this, "Left next, right venakki", !store.bothNext) { setBothNext(false) })))

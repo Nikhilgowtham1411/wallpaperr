@@ -30,7 +30,7 @@ class Store(private val context: Context) {
     var transition by IntPref("transition", 0)
     var bothNext by BoolPref("bothNext", true)
     var onlyAppClock by BoolPref("onlyClock", false)
-    var threshold by FloatPref("tilt", 9f)
+    var threshold by FloatPref("turn", 14f)
 
     // One clock for all photos, so it stays still while the photos change behind it.
     var clockX by FloatPref("cx", 0.5f)

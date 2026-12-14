@@ -20,10 +20,26 @@ class TiltDetector(var threshold: Float = 18f, var bothNext: Boolean = true) {
     private var fz = 0f
     private var rest = 0f
     private var seeded = false
+    private var angle = 0f
 
-    fun reset() { seeded = false; armed = true; progress = 0f }
+    fun reset() { seeded = false; armed = true; progress = 0f; angle = 0f }
 
-    /** Returns +1 or -1 when a step is committed, otherwise 0. */
+    /** How far the phone is currently turned from the way it is being held, in degrees. */
+    var away = 0f
+        private set
+
+    /**
+     * A gyroscope reading: turn rates in rad/s about the screen's long axis ([wy]) and about the axis
+     * out of the screen ([wz]). This also sees an upright phone being turned left or right, which
+     * gravity cannot. Positive angle means left edge down, the same as with [feed].
+     */
+    fun turn(wy: Float, wz: Float, seconds: Float): Int {
+        angle += Math.toDegrees(((wz - wy) * seconds).toDouble()).toFloat()
+        if (!seeded) { seeded = true; rest = angle }
+        return follow(angle)
+    }
+
+    /** Returns +1 or -1 when a step is committed, otherwise 0. For phones without a gyroscope. */
     fun feed(x: Float, y: Float, z: Float): Int {
         if (!seeded) {
             fx = x; fy = y; fz = z; seeded = true
@@ -33,14 +49,17 @@ class TiltDetector(var threshold: Float = 18f, var bothNext: Boolean = true) {
         fx += SMOOTH * (x - fx)
         fy += SMOOTH * (y - fy)
         fz += SMOOTH * (z - fz)
-        val roll = roll()
-        val away = roll - rest
+        return follow(roll())
+    }
+
+    private fun follow(now: Float): Int {
+        away = now - rest
         // The still zone shrinks along with a small threshold, so little tilts keep their full travel.
         val dead = minOf(DEAD, threshold * 0.35f)
         rest += (if (abs(away) < dead) FOLLOW else FOLLOW_TILTED) * away
         if (!armed) {
             progress = 0f
-            if (abs(roll - rest) < threshold / 3) armed = true
+            if (abs(now - rest) < threshold / 3) armed = true
             return 0
         }
         val direction = if (bothNext || away > 0) 1 else -1
@@ -57,7 +76,7 @@ class TiltDetector(var threshold: Float = 18f, var bothNext: Boolean = true) {
 
     private companion object {
         const val SMOOTH = 0.3f
-        const val DEAD = 3f
+        const val DEAD = 4f
         const val FOLLOW = 0.01f
         const val FOLLOW_TILTED = 0.001f
     }
