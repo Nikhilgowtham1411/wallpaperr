@@ -44,8 +44,10 @@ class MainActivity : Activity() {
         sensor = TiltSensor(this) { step, progress ->
             if (tab != HOME) view.tilt(step, progress)
             // Live reading, so it is plain whether this phone's sensor is reacting.
-            if (tab == CHANGE) reading?.text = "Ippudu tilt: ${Math.round(abs(sensor.away))}° / ${Math.round(store.threshold)}°" +
+            val value = "Ippudu tilt: ${Math.round(abs(sensor.away))}° / ${Math.round(store.threshold)}°" +
                 if (sensor.usesGyroscope) " (gyroscope)" else " (accelerometer)"
+            // Only on a change: setting the same text 30 times a second still redraws.
+            if (tab == CHANGE && reading?.text?.toString() != value) reading?.text = value
         }
 
         val root = FrameLayout(this)
