@@ -100,7 +100,7 @@ shot("2_tilt_tab")
 for n, style in enumerate(["Fade", "Zoom", "Slide", "Parallax", "Wipe", "Circle", "Flip", "Blinds"]):
     tap(style)
     tilt(0)
-    tilt(9, f"3{n}_{style}_part", 1)
+    tilt(11, f"3{n}_{style}_part", 2)
     tilt(0)
 
 # The accessibility lock screen must cover the phone's own clock.
@@ -114,8 +114,10 @@ adb("shell", "input", "keyevent", "KEYCODE_HOME")
 adb("shell", "locksettings", "set-pin", "1234")
 
 def overlay_up():
-    return "TYPE_ACCESSIBILITY_OVERLAY" in adb("shell", "dumpsys", "window", "windows") or \
-        "ty=ACCESSIBILITY_OVERLAY" in adb("shell", "dumpsys", "window", "windows")
+    # The overlay window is titled with the bare package name; activity windows carry a class name.
+    windows = adb("shell", "dumpsys", "window", "windows")
+    print([l.strip() for l in windows.splitlines() if "Window #" in l and "tiltwall" in l])
+    return bool(re.search(r"Window\{\S+ u0 com\.nikhil\.tiltwall\}", windows))
 
 tilt(0)
 sleep_wake()

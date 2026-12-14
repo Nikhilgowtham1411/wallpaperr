@@ -125,6 +125,8 @@ class Renderer(private val context: Context, private val store: Store) {
             "Flip" -> {
                 val second = t >= 0.5f
                 camera.save()
+                // Far enough back that the turning page does not balloon out of the screen.
+                camera.setLocation(0f, 0f, -24f)
                 camera.rotateY(if (second) -180f * (1 - t) else 180f * t)
                 camera.getMatrix(turn)
                 camera.restore()
