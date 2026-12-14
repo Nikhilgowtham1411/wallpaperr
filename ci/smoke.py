@@ -118,9 +118,8 @@ def overlay_up():
     blocks = re.split(r"(?=Window #\d+ )", adb("shell", "dumpsys", "window", "windows"))
     for block in blocks:
         if re.match(r"Window #\d+ Window\{\S+ u0 com\.nikhil\.tiltwall\}", block):
-            attributes = re.search(r"mAttrs=\{.*?(?:\n\s+\S.*?)*?\}", block)
-            text = attributes.group(0) if attributes else block
-            hidden = "NOT_TOUCHABLE" in text
+            hidden = "NOT_TOUCHABLE" in block
+            print([l.strip()[:200] for l in block.splitlines() if "fl=" in l or "alpha=" in l or "mAttrs" in l])
             print("overlay window:", "hidden" if hidden else "VISIBLE")
             return not hidden
     print("overlay window: none")
