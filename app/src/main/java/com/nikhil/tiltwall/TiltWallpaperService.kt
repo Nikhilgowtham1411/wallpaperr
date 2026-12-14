@@ -47,7 +47,7 @@ class TiltWallpaperService : WallpaperService() {
                     if (!isPreview) diag.mark("wallpaper")
                     changer.start()
                 } else changer.stop()
-                if (locked && power.isInteractive) handler.postDelayed(this, 200)
+                if (locked && power.isInteractive) handler.postDelayed(this, 50)
             }
         }
         private val events = object : BroadcastReceiver() {
@@ -87,9 +87,18 @@ class TiltWallpaperService : WallpaperService() {
                 addAction(Intent.ACTION_USER_PRESENT)
             })
             store.prefs.registerOnSharedPreferenceChangeListener(this)
+            if (!isPreview) LockState.onUnlock = {
+                if (locked) {
+                    locked = false
+                    changer.stop()
+                    change.stop()
+                    draw()
+                }
+            }
         }
 
         override fun onDestroy() {
+            if (!isPreview) LockState.onUnlock = null
             rest()
             store.prefs.unregisterOnSharedPreferenceChangeListener(this)
             unregisterReceiver(events)

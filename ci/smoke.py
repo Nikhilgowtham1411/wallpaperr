@@ -114,14 +114,23 @@ adb("shell", "input", "keyevent", "KEYCODE_HOME")
 adb("shell", "locksettings", "set-pin", "1234")
 
 def overlay_up():
-    # The overlay window is titled with the bare package name; activity windows carry a class name.
-    # Only the live window list counts; other parts of the dump remember removed windows.
-    live = [l.strip() for l in adb("shell", "dumpsys", "window", "windows").splitlines() if "Window #" in l]
-    print([l for l in live if "tiltwall" in l])
-    return any(re.search(r"u0 com\.nikhil\.tiltwall\}", l) for l in live)
+    """True when the lock overlay is visible: it stays attached, at alpha 0, the rest of the time."""
+    blocks = re.split(r"(?=Window #\d+ )", adb("shell", "dumpsys", "window", "windows"))
+    for block in blocks:
+        if re.match(r"Window #\d+ Window\{\S+ u0 com\.nikhil\.tiltwall\}", block):
+            attributes = re.search(r"mAttrs=\{.*?(?:\n\s+\S.*?)*?\}", block)
+            text = attributes.group(0) if attributes else block
+            hidden = "NOT_TOUCHABLE" in text
+            print("overlay window:", "hidden" if hidden else "VISIBLE")
+            return not hidden
+    print("overlay window: none")
+    return False
 
 tilt(0)
-sleep_wake()
+adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
+time.sleep(4)
+adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+shot("40_first_frame", 0)
 shot("4_own_lock")
 if not overlay_up():
     sys.exit("own lock screen did not appear")
@@ -136,12 +145,20 @@ shot("6_after_swipe")
 if overlay_up():
     sys.exit("own lock screen stayed after swipe")
 type_pin()
-shot("7_unlocked")
+shot("7_unlocked", 1)
+if overlay_up():
+    sys.exit("own lock screen still visible after unlock")
 # Second time round, to be sure it comes back.
 sleep_wake()
 shot("8_own_lock_again")
 if not overlay_up():
     sys.exit("own lock screen did not come back")
+
+adb("shell", "locksettings", "clear", "--old", "1234")
+adb("shell", "wm", "dismiss-keyguard")
+shot("9_unlocked_behind", 1)
+if overlay_up():
+    sys.exit("own lock screen did not notice the unlock")
 
 log = adb("logcat", "-d")
 with open("shots/logcat.txt", "w") as f:
