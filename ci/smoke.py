@@ -155,9 +155,11 @@ shot("8_own_lock_again")
 if not overlay_up():
     sys.exit("own lock screen did not come back")
 
-adb("shell", "locksettings", "clear", "--old", "1234")
-adb("shell", "wm", "dismiss-keyguard")
-shot("9_unlocked_behind", 1)
+# Keys go to the phone's keyguard underneath, so this unlocks without touching the cover.
+adb("shell", "input", "keyevent", "KEYCODE_MENU")
+time.sleep(1)
+type_pin()
+shot("9_unlocked_behind", 0)
 if overlay_up():
     sys.exit("own lock screen did not notice the unlock")
 
