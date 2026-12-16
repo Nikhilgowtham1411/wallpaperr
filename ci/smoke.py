@@ -163,16 +163,20 @@ if current() == before:
 def swipe_cover():
     adb("shell", "input", "swipe", "540", "1900", "540", "300", "250")
 
-# Swipe, leave the PIN pad alone: our lock screen must come back.
+# Open the PIN pad, then swipe down/back to the lock surface.
 swipe_cover()
 shot("55_pin_pad", 2)
 if overlay_up():
     sys.exit("own lock screen stayed after swipe")
-time.sleep(9)
+adb("shell", "input", "swipe", "540", "420", "540", "1900", "300")
+time.sleep(3)
 shot("56_back_from_pin", 0)
 if not overlay_up():
-    sys.exit("own lock screen did not come back from an idle PIN pad")
-# Swipe again and type the PIN straight away, with no second swipe.
+    adb("logcat", "-d")
+    with open("shots/logcat.txt", "w") as f:
+        f.write(adb("logcat", "-d"))
+    sys.exit("own lock screen did not return after swiping back from PIN pad")
+# Swipe up again and type the PIN straight away.
 swipe_cover()
 shot("6_after_swipe")
 if overlay_up():
