@@ -40,6 +40,11 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = Store(this)
+        if (store.prefs.contains("pin_hash") && !intent.getBooleanExtra("pin_passed", false)) {
+            startActivity(Intent(this, PinGateActivity::class.java))
+            finish()
+            return
+        }
         view = WallView(this, store)
         sensor = TiltSensor(this) { step, progress ->
             if (tab != HOME) view.tilt(step, progress)
@@ -151,6 +156,24 @@ class MainActivity : Activity() {
         })
         body.addView(Ui.row(this, listOf(
             Ui.chip(this, "Mana clock matrame (phone clock hide)", onlyClockOn()) { setOnlyAppClock(!onlyClockOn()) })))
+        body.addView(Ui.row(this, listOf(
+            Ui.chip(this, if (store.prefs.contains("pin_hash")) "Change app PIN" else "Set app PIN", false) {
+                startActivity(Intent(this, PinGateActivity::class.java).putExtra("setup", true))
+            },
+            Ui.chip(this, if (store.prefs.getBoolean("pin_bio", false)) "Fingerprint ON" else "Fingerprint OFF", false) {
+                if (!store.prefs.contains("pin_hash")) toast("First set an app PIN")
+                else {
+                    val enabled = !store.prefs.getBoolean("pin_bio", false)
+                    store.prefs.edit().putBoolean("pin_bio", enabled).apply()
+                    toast(if (enabled) "Fingerprint option enabled" else "Fingerprint option disabled")
+                    refresh()
+                }
+            },
+            Ui.chip(this, "Remove PIN", false) {
+                store.prefs.edit().remove("pin_hash").remove("pin_salt").remove("pin_bio").apply()
+                toast("App PIN removed")
+                refresh()
+            })))
         body.addView(Ui.note(this, if (onlyClockOn())
             "ON. Screen off chesi on chey. Raakapothe Accessibility lo TiltWall off chesi malli on chey."
         else "On cheyyadaniki Accessibility lo 'TiltWall lock screen' allow cheyyali."))
