@@ -28,28 +28,21 @@ import android.view.MotionEvent
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 
-/** What the lock screen and the wallpaper under it need to tell each other. */
 object LockState {
-    /** True while our own lock screen covers the wallpaper, so only one of the two changes photos. */
     var overlayShowing = false
-    /** Set by the wallpaper: switch to the home picture now, without waiting to notice the unlock. */
     var onUnlock: (() -> Unit)? = null
 }
 
 /**
- * The "only my clock" lock screen. An accessibility window is the one kind of app window that sits
- * above the system lock screen on every phone. Nothing on screen is read.
- *
- * It is not a security lock: swiping up does the same swipe on the phone's own lock screen, which
- * brings up its PIN pad; a fingerprint works as usual. If the PIN pad is left alone, this comes back.
- * It also gets out of the way of calls and alarms.
+ * Draws the app lock screen above Android's keyguard.
+ * Android still owns PIN/pattern/fingerprint security. The overlay is kept attached
+ * while credentials are shown, but transparent and non-touchable.
  */
 class LockOverlayService : AccessibilityService() {
     private lateinit var store: Store
     private var view: LockSurface? = null
     private var changer: Changer? = null
     private var shown = false
-    /** The cover was swiped away and the phone's PIN pad should be in front. */
     private var atPin = false
     private var ticks = 0
     private val handler = Handler(Looper.getMainLooper())
@@ -57,7 +50,6 @@ class LockOverlayService : AccessibilityService() {
     private val keyguard get() = getSystemService(KeyguardManager::class.java)
     private val screenOn get() = getSystemService(PowerManager::class.java).isInteractive
 
-    // Unlock broadcasts can arrive seconds late, so the lock state is checked directly and often.
     private val watch = object : Runnable {
         override fun run() {
             if (!shown) return
@@ -68,29 +60,41 @@ class LockOverlayService : AccessibilityService() {
     }
 
     private val toPin = Runnable {
-        hide()
         atPin = true
-        update(params(visible = false, watchOutside = true))
-        waitAtPin()
+        changer?.stop()
+        update(params(visible = false, touchable = false, watchOutside = true))
+        shown = false
+        LockState.overlayShowing = false
+        handler.removeCallbacks(watch)
+        scheduleKeyguardCheck()
     }
 
-    // Nobody touched the PIN pad for a while and the phone is still locked: cover it again.
-    private val backFromPin = Runnable {
-        if (atPin && screenOn && keyguard.isKeyguardLocked && store.onlyAppClock && !callOrAlarm()) show()
+    private val keyguardCheck = object : Runnable {
+        override fun run() {
+            if (!atPin || !screenOn || !store.onlyAppClock) return
+            if (!keyguard.isKeyguardLocked) return unlocked()
+            // Credential UI is temporarily in front. Keep polling until Android
+            // returns to its lock surface; no fixed idle timeout is used.
+            handler.postDelayed(this, KEYGUARD_POLL_MS)
+        }
     }
 
-    private fun waitAtPin() {
-        handler.removeCallbacks(backFromPin)
-        handler.postDelayed(backFromPin, PIN_IDLE_MS)
+    private fun scheduleKeyguardCheck() {
+        handler.removeCallbacks(keyguardCheck)
+        handler.postDelayed(keyguardCheck, KEYGUARD_POLL_MS)
     }
 
     private val events = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, i: Intent) {
             when (i.action) {
-                Intent.ACTION_SCREEN_OFF ->
+                Intent.ACTION_SCREEN_OFF -> {
+                    atPin = false
                     if (store.onlyAppClock && !callOrAlarm()) show() else hide()
-                Intent.ACTION_SCREEN_ON ->
-                    if (!shown && store.onlyAppClock && keyguard.isKeyguardLocked && !callOrAlarm()) show() else wake()
+                }
+                Intent.ACTION_SCREEN_ON -> {
+                    if (store.onlyAppClock && keyguard.isKeyguardLocked && !callOrAlarm()) show()
+                    else wake()
+                }
                 Intent.ACTION_USER_PRESENT -> unlocked()
                 Intent.ACTION_TIME_TICK -> if (shown) view?.draw()
             }
@@ -115,7 +119,17 @@ class LockOverlayService : AccessibilityService() {
         if (store.onlyAppClock) attach()
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (!store.onlyAppClock || !atPin || !screenOn) return
+        when (event?.eventType) {
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
+                if (!keyguard.isKeyguardLocked) unlocked()
+                else scheduleKeyguardCheck()
+            }
+        }
+    }
+
     override fun onInterrupt() {}
 
     override fun onDestroy() {
@@ -131,11 +145,6 @@ class LockOverlayService : AccessibilityService() {
             audio.activePlaybackConfigurations.any { it.audioAttributes.usage == AudioAttributes.USAGE_ALARM }
     }
 
-    /**
-     * The window stays attached all the time, fully see-through and untouchable until it is wanted.
-     * A window added only when the screen goes off is not drawn until after the phone has woken,
-     * which lets the phone's own lock screen show for a moment.
-     */
     private fun params(visible: Boolean, touchable: Boolean = visible, watchOutside: Boolean = false): WindowManager.LayoutParams {
         var flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
@@ -150,12 +159,10 @@ class LockOverlayService : AccessibilityService() {
             alpha = if (visible) 1f else 0f
             screenOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-            // Without this Android 11 shrinks the window to leave the navigation bar uncovered.
             if (Build.VERSION.SDK_INT >= 30) fitInsetsTypes = 0
         }
     }
 
-    /** The whole display, upright, including the areas behind the system bars. */
     @Suppress("DEPRECATION")
     private fun screenSize(): Point {
         val size = Point()
@@ -176,7 +183,7 @@ class LockOverlayService : AccessibilityService() {
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> downY = e.y
                 MotionEvent.ACTION_UP -> if (downY - e.y > v.height * 0.12f) swipedUp()
-                MotionEvent.ACTION_OUTSIDE -> if (atPin) waitAtPin()
+                MotionEvent.ACTION_OUTSIDE -> if (atPin) scheduleKeyguardCheck()
             }
             true
         }
@@ -196,7 +203,9 @@ class LockOverlayService : AccessibilityService() {
     private fun show() {
         attach()
         val surface = view ?: return
-        leavePin()
+        atPin = false
+        handler.removeCallbacks(keyguardCheck)
+        handler.removeCallbacks(toPin)
         changer?.stop()
         shown = true
         LockState.overlayShowing = true
@@ -218,15 +227,9 @@ class LockOverlayService : AccessibilityService() {
         handler.post(watch)
     }
 
-    private fun leavePin() {
-        atPin = false
-        handler.removeCallbacks(toPin)
-        handler.removeCallbacks(backFromPin)
-    }
-
     private fun hide() {
-        leavePin()
         handler.removeCallbacks(watch)
+        handler.removeCallbacks(keyguardCheck)
         changer?.stop()
         shown = false
         LockState.overlayShowing = false
@@ -234,16 +237,21 @@ class LockOverlayService : AccessibilityService() {
     }
 
     private fun unlocked() {
-        // Home picture first, so nothing of the lock screen is left behind when the cover goes.
+        atPin = false
+        handler.removeCallbacks(toPin)
+        handler.removeCallbacks(keyguardCheck)
         LockState.onUnlock?.invoke()
         hide()
     }
 
     private fun swipedUp() {
-        if (!keyguard.isKeyguardLocked) return hide()
+        if (!keyguard.isKeyguardLocked) return unlocked()
         changer?.stop()
-        // Still on screen but no longer catching touches, so the swipe below reaches the phone's lock screen.
-        update(params(visible = true, touchable = false))
+        // Make the existing accessibility window transparent before forwarding swipe.
+        update(params(visible = false, touchable = false))
+        shown = false
+        LockState.overlayShowing = false
+        handler.removeCallbacks(watch)
         val screen = screenSize()
         val path = Path().apply {
             moveTo(screen.x * 0.5f, screen.y * 0.82f)
@@ -252,7 +260,7 @@ class LockOverlayService : AccessibilityService() {
         val swipe = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, 200)).build()
         val sent = dispatchGesture(swipe, object : GestureResultCallback() {
-            override fun onCompleted(gesture: GestureDescription?) { handler.postDelayed(toPin, 300) }
+            override fun onCompleted(gesture: GestureDescription?) { handler.postDelayed(toPin, 250) }
             override fun onCancelled(gesture: GestureDescription?) = askToUnlock()
         }, handler)
         if (!sent) askToUnlock()
@@ -264,7 +272,7 @@ class LockOverlayService : AccessibilityService() {
     }
 
     companion object {
-        private const val PIN_IDLE_MS = 7000L
+        private const val KEYGUARD_POLL_MS = 250L
 
         fun isEnabled(context: Context): Boolean {
             val me = ComponentName(context, LockOverlayService::class.java)
