@@ -40,6 +40,11 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = Store(this)
+        if (store.prefs.contains("pin_hash") && !intent.getBooleanExtra("pin_passed", false)) {
+            startActivity(Intent(this, PinGateActivity::class.java))
+            finish()
+            return
+        }
         view = WallView(this, store)
         sensor = TiltSensor(this) { step, progress ->
             if (tab != HOME) view.tilt(step, progress)
