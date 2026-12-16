@@ -126,8 +126,16 @@ class LockOverlayService : AccessibilityService() {
         when (event?.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
             AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
-                if (!keyguard.isKeyguardLocked) unlocked()
-                else scheduleKeyguardCheck()
+                if (!keyguard.isKeyguardLocked) {
+                    unlocked()
+                } else if (event.packageName == "com.android.systemui") {
+                    // SystemUI reports the return from the credential bouncer to
+                    // the locked surface as a window-state transition. Keyguard
+                    // remains locked, so polling is not enough to detect it.
+                    show()
+                } else {
+                    scheduleKeyguardCheck()
+                }
             }
         }
     }
