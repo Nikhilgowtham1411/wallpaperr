@@ -87,8 +87,7 @@ class PinGateActivity : Activity() {
             else if (confirm == entered) { savePin(entered); Toast.makeText(this, "PIN enabled", Toast.LENGTH_SHORT).show(); finish() }
             else { confirm = null; status.text = "PINs did not match. Try again." }
         } else if (verifyPin(entered)) {
-            getSharedPreferences("tiltwall", 0).edit().putBoolean("pin_bio", false).apply()
-            finish()
+            launchMain()
         } else status.text = "Incorrect PIN. Try again."
     }
 
@@ -119,6 +118,13 @@ class PinGateActivity : Activity() {
         value.substring(it * 2, it * 2 + 2).toInt(16).toByte()
     }
 
+    private fun launchMain() {
+        startActivity(android.content.Intent(this, MainActivity::class.java)
+            .putExtra("pin_passed", true)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        finish()
+    }
+
     private fun biometric() {
         if (android.os.Build.VERSION.SDK_INT < 28) return
         try {
@@ -126,7 +132,7 @@ class PinGateActivity : Activity() {
                 .setSubtitle("Confirm with your fingerprint")
                 .setNegativeButton("Use PIN", mainExecutor) { _, _ -> }.build()
             prompt.authenticate(CancellationSignal(), mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) { finish() }
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) { launchMain() }
                 override fun onAuthenticationFailed() { runOnUiThread { status.text = "Fingerprint not recognised" } }
                 override fun onAuthenticationError(code: Int, message: CharSequence?) {
                     runOnUiThread { status.text = message ?: "Enter your PIN" }
