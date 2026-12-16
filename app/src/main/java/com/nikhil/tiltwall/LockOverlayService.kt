@@ -23,6 +23,7 @@ import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.util.Log
 import android.provider.Settings
 import android.view.MotionEvent
 import android.view.WindowManager
@@ -121,6 +122,7 @@ class LockOverlayService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (!store.onlyAppClock || !atPin || !screenOn) return
+        Log.d("LockOverlay", "event=${event?.eventType} package=${event?.packageName} class=${event?.className} keyguard=${keyguard.isKeyguardLocked}")
         when (event?.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
             AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
