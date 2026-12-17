@@ -209,7 +209,7 @@ class LockOverlayService : AccessibilityService() {
         getSystemService(WindowManager::class.java).addView(surface, params(false))
         view = surface
         changer = Changer(this, store) { step, progress -> surface.tilt(step, progress) }
-        if (!screenOn && keyguard.isKeyguardLocked) show()
+        if (keyguard.isKeyguardLocked && !callOrAlarm()) show()
     }
 
     private fun detach() {
