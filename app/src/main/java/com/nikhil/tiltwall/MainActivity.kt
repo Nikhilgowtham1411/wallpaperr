@@ -180,9 +180,11 @@ class MainActivity : Activity() {
     }
 
     private fun styleTab() {
-        body.addView(Ui.row(this, Renderer.STYLES.mapIndexed { i, name ->
-            Ui.chip(this, name, i == store.style) { store.style = i; refresh() }
-        }))
+        Renderer.STYLES.withIndex().chunked(4).forEach { line ->
+            body.addView(Ui.row(this, line.map { (i, name) ->
+                Ui.chip(this, name, i == store.style) { store.style = i; refresh() }
+            }))
+        }
         body.addView(Ui.row(this, COLORS.map { color ->
             View(this).apply {
                 background = Ui.shape(color, dp(18).toFloat(), dp(2),

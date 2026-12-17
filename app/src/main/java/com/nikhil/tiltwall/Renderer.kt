@@ -133,7 +133,6 @@ class Renderer(private val context: Context, private val store: Store) {
             "Flip" -> {
                 val second = t >= 0.5f
                 camera.save()
-                // Far enough back that the turning page does not balloon out of the screen.
                 camera.setLocation(0f, 0f, -24f)
                 camera.rotateY(if (second) -180f * (1 - t) else 180f * t)
                 camera.getMatrix(turn)
@@ -142,6 +141,39 @@ class Renderer(private val context: Context, private val store: Store) {
                 turn.postTranslate(width / 2, height / 2)
                 canvas.concat(turn)
                 scene(canvas, w, h, if (second) to else from, 1f)
+            }
+            "Spin" -> {
+                val second = t >= 0.5f
+                val local = if (second) (t - 0.5f) * 2f else t * 2f
+                canvas.save()
+                canvas.rotate(if (second) 360f * (1f - local) else 360f * local, width / 2f, height / 2f)
+                canvas.scale(0.72f + 0.28f * kotlin.math.abs(1f - 2f * local),
+                    0.72f + 0.28f * kotlin.math.abs(1f - 2f * local), width / 2f, height / 2f)
+                scene(canvas, w, h, if (second) to else from, 1f)
+                canvas.restore()
+            }
+            "Rise" -> {
+                scene(canvas, w, h, from, 1f)
+                val layer = canvas.saveLayerAlpha(0f, 0f, width, height, (t * 255).toInt())
+                canvas.translate(0f, height * (1f - t) * 0.22f)
+                scene(canvas, w, h, to, 1f)
+                canvas.restoreToCount(layer)
+            }
+            "Dissolve" -> {
+                scene(canvas, w, h, from, 1f)
+                clip.reset()
+                val columns = 12
+                val rows = 18
+                val cellW = width / columns
+                val cellH = height / rows
+                for (yCell in 0 until rows) for (xCell in 0 until columns) {
+                    val order = ((xCell * 7 + yCell * 11) % (columns * rows)).toFloat() / (columns * rows)
+                    val reveal = ((t - order * 0.72f) / 0.28f).coerceIn(0f, 1f)
+                    if (reveal > 0f) clip.addRect(xCell * cellW, yCell * cellH,
+                        xCell * cellW + cellW * reveal, yCell * cellH + cellH * reveal, Path.Direction.CW)
+                }
+                canvas.clipPath(clip)
+                scene(canvas, w, h, to, 1f)
             }
             else -> {
                 val zoom = TRANSITIONS[store.transition.coerceIn(0, TRANSITIONS.size - 1)] == "Zoom"
@@ -242,21 +274,36 @@ class Renderer(private val context: Context, private val store: Store) {
         val top = y - drawn * 0.8f * stretch
 
         text.color = color
-        when (STYLES[store.style.coerceIn(0, STYLES.size - 1)]) {
+        val clockStyle = STYLES[store.style.coerceIn(0, STYLES.size - 1)]
+        when (clockStyle) {
             "Fill" -> Unit
             "Shadow" -> text.setShadowLayer(drawn * 0.08f, drawn * 0.02f, drawn * 0.04f, 0x99000000.toInt())
             "Outline" -> { text.style = Paint.Style.STROKE; text.strokeWidth = drawn * 0.022f }
             "Glass" -> text.alpha = 140
-            "Neon" -> text.setShadowLayer(drawn * 0.14f, 0f, 0f, color)
+            "Neon", "Glow" -> text.setShadowLayer(drawn * 0.20f, 0f, 0f, color)
             "Gradient" -> text.shader = LinearGradient(0f, top, 0f, y + (lines.size - 1) * drawn * 0.92f,
                 color, color and 0x00FFFFFF or 0x33000000, Shader.TileMode.CLAMP)
+            "Emboss" -> text.setShadowLayer(drawn * 0.07f, drawn * 0.035f, drawn * 0.035f, 0xCC000000.toInt())
+            "Minimal" -> text.alpha = 210
+            "Retro" -> { text.style = Paint.Style.STROKE; text.strokeWidth = drawn * 0.035f }
         }
-        val neon = STYLES[store.style.coerceIn(0, STYLES.size - 1)] == "Neon"
-        if (neon) text.color = Color.WHITE
+        if (clockStyle == "Neon" || clockStyle == "Glow") text.color = Color.WHITE
 
         canvas.save()
         canvas.scale(1f, stretch, x, y)
-        lines.forEachIndexed { i, line -> canvas.drawText(line, x, y + i * drawn * 0.92f, text) }
+        lines.forEachIndexed { i, line ->
+            val baseline = y + i * drawn * 0.92f
+            if (clockStyle == "Double") {
+                text.color = color and 0x66FFFFFF
+                canvas.drawText(line, x + drawn * 0.035f, baseline + drawn * 0.035f, text)
+                text.color = color
+            } else if (clockStyle == "Retro") {
+                canvas.drawText(line, x, baseline, text)
+                text.style = Paint.Style.FILL
+                text.color = color
+            }
+            canvas.drawText(line, x, baseline, text)
+        }
         canvas.restore()
 
         if (!store.showDate) return
@@ -277,7 +324,7 @@ class Renderer(private val context: Context, private val store: Store) {
             Font("Serif", "Playfair.ttf", 700), Font("Round", "Righteous.ttf"), Font("Retro", "Monoton.ttf"),
             Font("Script", "Lobster.ttf"), Font("Cursive", "Pacifico.ttf"), Font("Tech", "Orbitron.ttf", 700),
             Font("Wide", "Audiowide.ttf"))
-        val TRANSITIONS = listOf("Fade", "Zoom", "Slide", "Parallax", "Wipe", "Circle", "Flip", "Blinds")
-        val STYLES = listOf("Fill", "Shadow", "Outline", "Glass", "Neon", "Gradient")
+        val TRANSITIONS = listOf("Fade", "Zoom", "Slide", "Parallax", "Wipe", "Circle", "Flip", "Blinds", "Spin", "Rise", "Dissolve")
+        val STYLES = listOf("Fill", "Shadow", "Outline", "Glass", "Neon", "Gradient", "Glow", "Emboss", "Double", "Retro", "Minimal")
     }
 }
