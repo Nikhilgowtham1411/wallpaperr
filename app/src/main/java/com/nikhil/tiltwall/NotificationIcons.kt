@@ -33,9 +33,9 @@ class NotificationIcons : NotificationListenerService() {
     }
 
     private fun icon(n: StatusBarNotification): Bitmap? = try {
-        val app = n.getPackageContext(this)
-        val drawable: Drawable? = app.applicationInfo.icon.takeIf { it != 0 }?.let { app.getDrawable(it) }
-            ?: n.notification.smallIcon?.loadDrawable(app)?.mutate()?.apply { setTint(Color.WHITE) }
+        val drawable: Drawable? = try { packageManager.getApplicationIcon(n.packageName) } catch (e: Exception) { null }
+            ?: n.notification.smallIcon?.loadDrawable(createPackageContext(n.packageName, 0))?.mutate()
+                ?.apply { setTint(Color.WHITE) }
         drawable?.let {
             val bitmap = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
             it.setBounds(0, 0, SIZE, SIZE)

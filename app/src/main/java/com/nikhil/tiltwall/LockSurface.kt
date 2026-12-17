@@ -12,7 +12,7 @@ class LockSurface(context: Context, store: Store) : SurfaceView(context), Surfac
     private val renderer = Renderer(context, store)
     private val change = PhotoChange(store) { draw() }
     private val extras = LockExtras(context, store)
-    private val frame = android.view.Choreographer.FrameCallback { animate() }
+    private val frame = android.view.Choreographer.FrameCallback { nextFrame() }
     private var ready = false
     private var scheduled = false
 
@@ -29,7 +29,7 @@ class LockSurface(context: Context, store: Store) : SurfaceView(context), Surfac
         draw()
     }
 
-    private fun animate() {
+    private fun nextFrame() {
         scheduled = false
         if (ready) draw()
     }
