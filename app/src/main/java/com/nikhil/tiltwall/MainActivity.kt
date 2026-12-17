@@ -174,9 +174,27 @@ class MainActivity : Activity() {
                 toast("App PIN removed")
                 refresh()
             })))
-        body.addView(Ui.note(this, if (onlyClockOn())
-            "ON. Screen off chesi on chey. Raakapothe Accessibility lo TiltWall off chesi malli on chey."
-        else "On cheyyadaniki Accessibility lo 'TiltWall lock screen' allow cheyyali."))
+        body.addView(Ui.row(this, listOf(
+            Ui.chip(this, "Charging animation", store.showCharging) { store.showCharging = !store.showCharging; refresh() },
+            Ui.chip(this, "Notification icons", store.notifIcons && notificationsAllowed()) {
+                store.notifIcons = true
+                if (!notificationsAllowed()) {
+                    toast("'TiltWall lock screen' ni ON chey. Icons matrame chaduvutundi, text kadu")
+                    startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                } else { store.notifIcons = !store.notifIcons; refresh() }
+            },
+            Ui.chip(this, "Battery: no restriction", false) {
+                toast("List lo TiltWall → 'Don't optimise' / Allow background")
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            })))
+        body.addView(Ui.note(this, when {
+            !store.onlyAppClock -> "Mana clock matrame OFF. On cheyyadaniki Accessibility lo 'TiltWall lock screen' allow cheyyali."
+            LockState.connected -> "Cover: RUNNING. Screen off chesi on chey."
+            else -> "Cover: NOT RUNNING, anduke phone clock kanipisthundi. Accessibility lo TiltWall OFF → ON chey, " +
+                "Battery lo 'no restriction' pettu, recents lo app ni lock chey."
+        }))
+        // The service can take a moment to start after the app opens.
+        view.postDelayed({ if (tab == CLOCK && !LockState.connected && store.onlyAppClock) refresh() }, 1500)
     }
 
     private fun styleTab() {
@@ -333,6 +351,9 @@ class MainActivity : Activity() {
         }
         view.invalidate()
     }
+
+    private fun notificationsAllowed() = Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
+        ?.contains(packageName) == true
 
     private fun onlyClockOn() = store.onlyAppClock && LockOverlayService.isEnabled(this)
 

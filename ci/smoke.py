@@ -222,6 +222,16 @@ adb("shell", "dumpsys", "battery", "unplug")
 rest_test()
 adb("shell", "dumpsys", "battery", "reset")
 
+# Charging ring and a notification icon on the cover (screenshots to look at).
+adb("shell", "cmd", "notification", "allow_listener", f"{PKG}/{PKG}.NotificationIcons", check=False)
+adb("shell", "cmd", "notification", "post", "-t", "Hello", "tag1", "text", check=False)
+adb("shell", "dumpsys", "battery", "set", "ac", "1")
+adb("shell", "dumpsys", "battery", "set", "level", "57")
+sleep_wake()
+shot("60_charging", 1)
+shot("61_charging_still", 6)
+adb("shell", "dumpsys", "battery", "reset")
+
 # Second time round, to be sure it comes back.
 sleep_wake()
 shot("8_own_lock_again")

@@ -30,6 +30,11 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 
 object LockState {
+    /** True while the accessibility service is running; false means the phone's own clock is showing. */
+    var connected = false
+    /** One icon per app with a notification, newest first. */
+    var notifications: List<android.graphics.Bitmap> = emptyList()
+    var onNotifications: (() -> Unit)? = null
     var overlayShowing = false
     var onUnlock: (() -> Unit)? = null
 }
@@ -98,6 +103,8 @@ class LockOverlayService : AccessibilityService() {
                 }
                 Intent.ACTION_USER_PRESENT -> unlocked()
                 Intent.ACTION_TIME_TICK -> if (shown) view?.draw()
+                Intent.ACTION_POWER_CONNECTED -> if (shown) view?.charge()
+                Intent.ACTION_POWER_DISCONNECTED -> if (shown) view?.charge()
             }
         }
     }
@@ -110,11 +117,15 @@ class LockOverlayService : AccessibilityService() {
 
     override fun onServiceConnected() {
         store = Store(this)
+        LockState.connected = true
+        LockState.onNotifications = { if (shown) view?.draw() }
         registerReceiver(events, IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_USER_PRESENT)
             addAction(Intent.ACTION_TIME_TICK)
+            addAction(Intent.ACTION_POWER_CONNECTED)
+            addAction(Intent.ACTION_POWER_DISCONNECTED)
         })
         store.prefs.registerOnSharedPreferenceChangeListener(settings)
         if (store.onlyAppClock) attach()
@@ -153,6 +164,8 @@ class LockOverlayService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        LockState.connected = false
+        LockState.onNotifications = null
         detach()
         runCatching { unregisterReceiver(events) }
         store.prefs.unregisterOnSharedPreferenceChangeListener(settings)
@@ -240,7 +253,7 @@ class LockOverlayService : AccessibilityService() {
         if (!keyguard.isKeyguardLocked) return unlocked()
         if (callOrAlarm()) return hide()
         LockDiag(this).mark("overlay")
-        view?.draw()
+        view?.charge()
         changer?.start()
         handler.removeCallbacks(watch)
         handler.post(watch)

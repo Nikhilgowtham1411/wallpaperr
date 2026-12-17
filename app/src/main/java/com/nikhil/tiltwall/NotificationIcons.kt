@@ -1,0 +1,50 @@
+package com.nikhil.tiltwall
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.drawable.Drawable
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+
+/**
+ * Tells the lock screen which apps have notifications. Only the app icon of each is kept, in
+ * memory: no title, text or sender is read, stored or sent anywhere.
+ */
+class NotificationIcons : NotificationListenerService() {
+    override fun onListenerConnected() = refresh()
+    override fun onNotificationPosted(sbn: StatusBarNotification?) = refresh()
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) = refresh()
+
+    override fun onListenerDisconnected() {
+        LockState.notifications = emptyList()
+        LockState.onNotifications?.invoke()
+    }
+
+    private fun refresh() {
+        val all = try { activeNotifications.toList() } catch (e: Exception) { emptyList() }
+        val seen = HashSet<String>()
+        val icons = all.sortedByDescending { it.postTime }
+            // Music players, downloads and the like stay on for ever and are not "new".
+            .filter { !it.isOngoing && it.packageName != packageName && seen.add(it.packageName) }
+            .mapNotNull { icon(it) }
+        LockState.notifications = icons
+        LockState.onNotifications?.invoke()
+    }
+
+    private fun icon(n: StatusBarNotification): Bitmap? = try {
+        val app = n.getPackageContext(this)
+        val drawable: Drawable? = app.applicationInfo.icon.takeIf { it != 0 }?.let { app.getDrawable(it) }
+            ?: n.notification.smallIcon?.loadDrawable(app)?.mutate()?.apply { setTint(Color.WHITE) }
+        drawable?.let {
+            val bitmap = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
+            it.setBounds(0, 0, SIZE, SIZE)
+            it.draw(Canvas(bitmap))
+            bitmap
+        }
+    } catch (e: Exception) {
+        null
+    }
+
+    private companion object { const val SIZE = 96 }
+}
