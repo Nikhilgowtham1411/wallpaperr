@@ -10,11 +10,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
-import android.content.pm.ActivityInfo
 import android.graphics.Path
 import android.graphics.Point
 import android.hardware.display.DisplayManager
 import android.os.Build
+import android.content.res.Configuration
 import android.view.Display
 import android.view.Gravity
 import android.graphics.PixelFormat
@@ -142,6 +142,16 @@ class LockOverlayService : AccessibilityService() {
 
     override fun onInterrupt() {}
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // Re-measure the overlay after rotation. Never force portrait: games and videos
+        // must be able to request landscape while TiltWall is running.
+        view?.let {
+            runCatching { update(params(visible = shown, touchable = shown, watchOutside = atPin)) }
+            it.draw()
+        }
+    }
+
     override fun onDestroy() {
         detach()
         runCatching { unregisterReceiver(events) }
@@ -167,7 +177,6 @@ class LockOverlayService : AccessibilityService() {
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             alpha = if (visible) 1f else 0f
-            screenOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             if (Build.VERSION.SDK_INT >= 30) fitInsetsTypes = 0
         }
@@ -177,7 +186,7 @@ class LockOverlayService : AccessibilityService() {
     private fun screenSize(): Point {
         val size = Point()
         getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).getRealSize(size)
-        return Point(minOf(size.x, size.y), maxOf(size.x, size.y))
+        return Point(size.x, size.y)
     }
 
     private fun update(params: WindowManager.LayoutParams) {
