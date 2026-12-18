@@ -12,11 +12,15 @@ import android.service.notification.StatusBarNotification
  * memory: no title, text or sender is read, stored or sent anywhere.
  */
 class NotificationIcons : NotificationListenerService() {
-    override fun onListenerConnected() = refresh()
+    override fun onListenerConnected() {
+        LockState.clearNotifications = { runCatching { cancelAllNotifications() } }
+        refresh()
+    }
     override fun onNotificationPosted(sbn: StatusBarNotification?) = refresh()
     override fun onNotificationRemoved(sbn: StatusBarNotification?) = refresh()
 
     override fun onListenerDisconnected() {
+        LockState.clearNotifications = null
         LockState.notifications = emptyList()
         LockState.onNotifications?.invoke()
     }
@@ -27,7 +31,7 @@ class NotificationIcons : NotificationListenerService() {
         val icons = all.sortedByDescending { it.postTime }
             // Music players, downloads and the like stay on for ever and are not "new".
             .filter { !it.isOngoing && it.packageName != packageName && seen.add(it.packageName) }
-            .mapNotNull { icon(it) }
+            .mapNotNull { n -> icon(n)?.let { NotifIcon(n.packageName, it) } }
         LockState.notifications = icons
         LockState.onNotifications?.invoke()
     }

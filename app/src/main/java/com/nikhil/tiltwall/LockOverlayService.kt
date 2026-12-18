@@ -15,6 +15,7 @@ import android.graphics.Point
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.content.res.Configuration
+import kotlin.math.abs
 import android.view.Display
 import android.view.Gravity
 import android.graphics.PixelFormat
@@ -29,11 +30,15 @@ import android.view.MotionEvent
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 
+class NotifIcon(val pkg: String, val bitmap: android.graphics.Bitmap)
+
 object LockState {
     /** True while the accessibility service is running; false means the phone's own clock is showing. */
     var connected = false
     /** One icon per app with a notification, newest first. */
-    var notifications: List<android.graphics.Bitmap> = emptyList()
+    var notifications: List<NotifIcon> = emptyList()
+    /** Set by the notification listener: dismisses every notification that can be dismissed. */
+    var clearNotifications: (() -> Unit)? = null
     var onNotifications: (() -> Unit)? = null
     var overlayShowing = false
     var onUnlock: (() -> Unit)? = null
@@ -90,6 +95,28 @@ class LockOverlayService : AccessibilityService() {
         handler.postDelayed(keyguardCheck, KEYGUARD_POLL_MS)
     }
 
+    /**
+     * A notification can light the screen without the cover being ready, which lets the phone's own
+     * clock show. For the first moments after the screen comes on, check again and cover if needed.
+     */
+    private val ensure = object : Runnable {
+        var n = 0
+        override fun run() {
+            if (!store.onlyAppClock || !screenOn) return
+            if (!shown && !atPin && keyguard.isKeyguardLocked) {
+                if (callOrAlarm()) LockDiag(this@LockOverlayService).skipped("call or alarm sound is on")
+                else { LockDiag(this@LockOverlayService).skipped("cover was late, put up again"); show() }
+            } else if (shown && n > 0) view?.draw()
+            if (++n < 8) handler.postDelayed(this, 400)
+        }
+    }
+
+    private fun ensureCover() {
+        handler.removeCallbacks(ensure)
+        ensure.n = 0
+        handler.post(ensure)
+    }
+
     private val events = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, i: Intent) {
             when (i.action) {
@@ -100,6 +127,7 @@ class LockOverlayService : AccessibilityService() {
                 Intent.ACTION_SCREEN_ON -> {
                     if (store.onlyAppClock && keyguard.isKeyguardLocked && !callOrAlarm()) show()
                     else wake()
+                    ensureCover()
                 }
                 Intent.ACTION_USER_PRESENT -> unlocked()
                 Intent.ACTION_TIME_TICK -> if (shown) view?.draw()
@@ -118,7 +146,7 @@ class LockOverlayService : AccessibilityService() {
     override fun onServiceConnected() {
         store = Store(this)
         LockState.connected = true
-        LockState.onNotifications = { if (shown) view?.draw() }
+        LockState.onNotifications = { if (shown) view?.draw() else if (screenOn) ensureCover() }
         registerReceiver(events, IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
@@ -214,7 +242,10 @@ class LockOverlayService : AccessibilityService() {
         surface.setOnTouchListener { v, e ->
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> downY = e.y
-                MotionEvent.ACTION_UP -> if (downY - e.y > v.height * 0.12f) swipedUp()
+                MotionEvent.ACTION_UP -> when {
+                    downY - e.y > v.height * 0.12f -> swipedUp()
+                    abs(downY - e.y) < v.height * 0.02f && surface.tappedClear(e.x, e.y) -> LockState.clearNotifications?.invoke()
+                }
                 MotionEvent.ACTION_OUTSIDE -> if (atPin) scheduleKeyguardCheck()
             }
             true

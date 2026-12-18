@@ -15,6 +15,8 @@ class WallView(context: Context, val store: Store) : View(context) {
     private val change = PhotoChange(store) { invalidate() }
     var showHome = false
     var showClockGuide = false
+    var showExtras = false
+    val extras = LockExtras(context, store, demo = true)
     private val guide = Paint(Paint.ANTI_ALIAS_FLAG)
     private val tick = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, i: Intent?) = invalidate()
@@ -28,6 +30,10 @@ class WallView(context: Context, val store: Store) : View(context) {
         if (showHome) return renderer.drawHome(canvas, width, height)
         change.draw(renderer, canvas, width, height)
         if (showClockGuide) drawGuide(canvas)
+        if (showExtras) {
+            extras.draw(canvas, width, height)
+            if (extras.animating()) postInvalidateOnAnimation()
+        }
     }
 
     /** Marks roughly where most phones draw their own lock clock, so ours can be kept clear of it. */

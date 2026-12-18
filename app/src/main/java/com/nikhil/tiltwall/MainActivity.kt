@@ -93,6 +93,7 @@ class MainActivity : Activity() {
         tab = index
         view.showHome = index == HOME
         view.showClockGuide = index == CLOCK && !onlyClockOn()
+        view.showExtras = index == CLOCK
         tabs.removeAllViews()
         listOf("Photos", "Clock", "Style", "Tilt", "Home").forEachIndexed { i, name ->
             val chip = Ui.chip(this, name, i == tab) { show(i) }
@@ -107,6 +108,7 @@ class MainActivity : Activity() {
             HOME -> homeTab()
             CHANGE -> changeTab()
         }
+        if (index == CLOCK) view.extras.pulse()
         view.invalidate()
     }
 
@@ -174,6 +176,11 @@ class MainActivity : Activity() {
                 toast("App PIN removed")
                 refresh()
             })))
+        body.addView(Ui.row(this, LockExtras.CHARGE_STYLES.mapIndexed { i, name ->
+            Ui.chip(this, "⚡ $name", store.showCharging && i == store.chargeStyle) {
+                store.chargeStyle = i; store.showCharging = true; view.extras.pulse(); refresh()
+            }
+        }))
         body.addView(Ui.row(this, listOf(
             Ui.chip(this, "Charging animation", store.showCharging) { store.showCharging = !store.showCharging; refresh() },
             Ui.chip(this, "Notification icons", store.notifIcons && notificationsAllowed()) {

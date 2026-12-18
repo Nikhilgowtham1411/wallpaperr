@@ -30,6 +30,7 @@ class Store(private val context: Context) {
     var transition by IntPref("transition", 0)
     var bothNext by BoolPref("bothNext", true)
     var onlyAppClock by BoolPref("onlyClock", false)
+    var chargeStyle by IntPref("chargeStyle", 0)
     var showCharging by BoolPref("charging", true)
     var notifIcons by BoolPref("notifIcons", true)
     var threshold by FloatPref("turn", 14f)

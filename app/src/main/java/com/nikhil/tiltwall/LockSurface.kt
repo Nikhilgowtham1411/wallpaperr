@@ -34,6 +34,9 @@ class LockSurface(context: Context, store: Store) : SurfaceView(context), Surfac
         if (ready) draw()
     }
 
+    /** True when a tap landed on the button that clears all notifications. */
+    fun tappedClear(x: Float, y: Float) = extras.hitsClear(x, y)
+
     fun settle() {
         change.stop()
         draw()
