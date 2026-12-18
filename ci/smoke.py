@@ -121,7 +121,10 @@ for n, style in enumerate(["Fade", "Zoom", "Slide", "Parallax", "Wipe", "Circle"
 tap("Clock")
 for n, style in enumerate(["Ring", "Orb", "Bar", "Pulse", "Bolt"]):
     tap(f"⚡ {style}")
+    adb("shell", "input", "tap", "540", "500")  # hides the panel so the preview shows in full
     shot(f"7{n}_charge_{style}", 1)
+    adb("shell", "input", "tap", "540", "500")
+    time.sleep(1)
 tap("Mana clock matrame (phone clock hide)")
 component = f"{PKG}/{PKG}.LockOverlayService"
 adb("shell", "settings", "put", "secure", "enabled_accessibility_services", component)
