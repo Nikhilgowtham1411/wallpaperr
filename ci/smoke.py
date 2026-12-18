@@ -119,6 +119,9 @@ for n, style in enumerate(["Fade", "Zoom", "Slide", "Parallax", "Wipe", "Circle"
 
 # The accessibility lock screen must cover the phone's own clock.
 tap("Clock")
+for n, style in enumerate(["Ring", "Orb", "Bar", "Pulse", "Bolt"]):
+    tap(f"⚡ {style}")
+    shot(f"7{n}_charge_{style}", 1)
 tap("Mana clock matrame (phone clock hide)")
 component = f"{PKG}/{PKG}.LockOverlayService"
 adb("shell", "settings", "put", "secure", "enabled_accessibility_services", component)
