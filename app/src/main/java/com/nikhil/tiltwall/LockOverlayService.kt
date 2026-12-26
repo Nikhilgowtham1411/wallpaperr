@@ -24,6 +24,7 @@ import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import android.provider.Settings
 import android.view.MotionEvent
@@ -40,6 +41,11 @@ object LockState {
     /** Set by the notification listener: dismisses every notification that can be dismissed. */
     var clearNotifications: (() -> Unit)? = null
     var onNotifications: (() -> Unit)? = null
+    /** A call is ringing or going on, as seen in the notifications. */
+    var callNotification = false
+    var onCall: (() -> Unit)? = null
+    /** Switches the accessibility service off, for paying with apps that refuse to work while it is on. */
+    var disableCover: (() -> Unit)? = null
     var overlayShowing = false
     var onUnlock: (() -> Unit)? = null
 }
@@ -55,6 +61,7 @@ class LockOverlayService : AccessibilityService() {
     private var changer: Changer? = null
     private var shown = false
     private var atPin = false
+    private var callUiUntil = 0L
     private var ticks = 0
     private val handler = Handler(Looper.getMainLooper())
 
@@ -65,7 +72,7 @@ class LockOverlayService : AccessibilityService() {
         override fun run() {
             if (!shown) return
             if (screenOn && !keyguard.isKeyguardLocked) return unlocked()
-            if (++ticks % 5 == 0 && callOrAlarm()) return hide()
+            if (++ticks % 5 == 0 && callOrAlarm()) return makeWayForCall()
             handler.postDelayed(this, if (screenOn) 100 else 500)
         }
     }
@@ -104,7 +111,7 @@ class LockOverlayService : AccessibilityService() {
         override fun run() {
             if (!store.onlyAppClock || !screenOn) return
             if (!shown && !atPin && keyguard.isKeyguardLocked) {
-                if (callOrAlarm()) LockDiag(this@LockOverlayService).skipped("call or alarm sound is on")
+                if (callOrAlarm()) { LockDiag(this@LockOverlayService).skipped("call or alarm is on"); makeWayForCall() }
                 else { LockDiag(this@LockOverlayService).skipped("cover was late, put up again"); show() }
             } else if (shown && n > 0) view?.draw()
             if (++n < 8) handler.postDelayed(this, 400)
@@ -129,7 +136,7 @@ class LockOverlayService : AccessibilityService() {
                     else wake()
                     ensureCover()
                 }
-                Intent.ACTION_USER_PRESENT -> unlocked()
+                Intent.ACTION_USER_PRESENT -> { callUiUntil = 0L; unlocked() }
                 Intent.ACTION_TIME_TICK -> if (shown) view?.draw()
                 Intent.ACTION_POWER_CONNECTED -> if (shown) view?.charge()
                 Intent.ACTION_POWER_DISCONNECTED -> if (shown) view?.charge()
@@ -146,6 +153,8 @@ class LockOverlayService : AccessibilityService() {
     override fun onServiceConnected() {
         store = Store(this)
         LockState.connected = true
+        LockState.disableCover = { disableSelf() }
+        LockState.onCall = { if (screenOn) { if (callOrAlarm()) makeWayForCall() else callWait.run() } }
         LockState.onNotifications = { if (shown) view?.draw() else if (screenOn) ensureCover() }
         registerReceiver(events, IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
@@ -159,7 +168,31 @@ class LockOverlayService : AccessibilityService() {
         if (store.onlyAppClock) attach()
     }
 
+    /** Dialer and call screens of the usual phones, which the cover must never sit on. */
+    private fun isCallUi(pkg: String) = CALL_UI.any { pkg.contains(it) }
+
+    private val callWait = object : Runnable {
+        override fun run() {
+            if (!store.onlyAppClock || !screenOn || !keyguard.isKeyguardLocked) return
+            if (callOrAlarm()) { handler.postDelayed(this, 1000); return }
+            if (!shown && !atPin) show()
+        }
+    }
+
+    /** The call screen is up: take the cover away and wait for the call to end. */
+    private fun makeWayForCall() {
+        hide()
+        handler.removeCallbacks(callWait)
+        handler.postDelayed(callWait, 1000)
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        val pkg = event?.packageName?.toString()
+        if (pkg != null && isCallUi(pkg)) {
+            callUiUntil = SystemClock.uptimeMillis() + 90_000
+            if (shown) makeWayForCall()
+            return
+        }
         if (!store.onlyAppClock || !atPin || !screenOn) return
         Log.d("LockOverlay", "event=${event?.eventType} package=${event?.packageName} class=${event?.className} keyguard=${keyguard.isKeyguardLocked}")
         when (event?.eventType) {
@@ -193,6 +226,8 @@ class LockOverlayService : AccessibilityService() {
 
     override fun onDestroy() {
         LockState.connected = false
+        LockState.disableCover = null
+        LockState.onCall = null
         LockState.onNotifications = null
         detach()
         runCatching { unregisterReceiver(events) }
@@ -207,6 +242,7 @@ class LockOverlayService : AccessibilityService() {
     }
 
     private fun callOrAlarm(): Boolean {
+        if (LockState.callNotification || SystemClock.uptimeMillis() < callUiUntil) return true
         val audio = getSystemService(AudioManager::class.java)
         return audio.mode != AudioManager.MODE_NORMAL ||
             audio.activePlaybackConfigurations.any { it.audioAttributes.usage == AudioAttributes.USAGE_ALARM }
@@ -288,7 +324,7 @@ class LockOverlayService : AccessibilityService() {
     private fun wake() {
         if (!shown) return
         if (!keyguard.isKeyguardLocked) return unlocked()
-        if (callOrAlarm()) return hide()
+        if (callOrAlarm()) return makeWayForCall()
         LockDiag(this).mark("overlay")
         view?.charge()
         changer?.start()
@@ -343,6 +379,7 @@ class LockOverlayService : AccessibilityService() {
 
     companion object {
         private const val KEYGUARD_POLL_MS = 250L
+        private val CALL_UI = listOf("incallui", "dialer", "telecom", "com.android.phone", "coloros.phone", "oplus.phone", "oppo.phone")
 
         fun isEnabled(context: Context): Boolean {
             val me = ComponentName(context, LockOverlayService::class.java)

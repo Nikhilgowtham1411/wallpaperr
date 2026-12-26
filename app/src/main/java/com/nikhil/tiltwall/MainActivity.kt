@@ -199,6 +199,19 @@ class MainActivity : Activity() {
                 toast("List lo TiltWall → 'Don't optimise' / Allow background")
                 startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
             })))
+        body.addView(Ui.row(this, listOf(
+            Ui.chip(this, "GPay pay mode: cover OFF", false) {
+                if (CoverSwitch.set(this, false)) { toast("Cover OFF. Ippudu pay cheyyochu"); refreshLater() }
+                else { toast("Accessibility lo TiltWall OFF chey"); startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            },
+            Ui.chip(this, "Cover ON", false) {
+                if (CoverSwitch.set(this, true)) refreshLater()
+                else { toast("Accessibility lo TiltWall ON chey"); startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            })))
+        body.addView(Ui.note(this, "GPay/PhonePe: Accessibility ON unte payments block avuthayi (Google safety). " +
+            "Pay mundu 'cover OFF', tarvata 'Cover ON'. Quick Settings lo 'TiltWall cover' tile add chesukunte akkadi nunchi kuda ayipothundi. " +
+            "OFF chesaka kuda block ayithe phone restart chey." +
+            if (CoverSwitch.canWrite(this)) "" else "\nEka tap tho ON/OFF kavalante, PC nundi okasari: adb shell pm grant $packageName ${CoverSwitch.PERMISSION}"))
         body.addView(Ui.note(this, when {
             !store.onlyAppClock -> "Mana clock matrame OFF. On cheyyadaniki Accessibility lo 'TiltWall lock screen' allow cheyyali."
             LockState.connected -> "Cover: RUNNING. Screen off chesi on chey."
@@ -374,6 +387,9 @@ class MainActivity : Activity() {
 
     private fun notificationsAllowed() = Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
         ?.contains(packageName) == true
+
+    /** Setting changes land a moment after the switch. */
+    private fun refreshLater() = view.postDelayed({ refresh() }, 800)
 
     private fun onlyClockOn() = store.onlyAppClock && LockOverlayService.isEnabled(this)
 

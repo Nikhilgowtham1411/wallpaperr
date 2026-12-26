@@ -238,6 +238,24 @@ shot("60_charging", 1)
 shot("61_charging_still", 6)
 adb("shell", "dumpsys", "battery", "reset")
 
+# A call must never be covered, and the cover must come back once it is over.
+sleep_wake()
+if overlay_up():
+    ring = adb("emu", "gsm", "call", "5551234", check=False)
+    if "OK" in ring:
+        time.sleep(5)
+        shot("62_incoming_call", 0)
+        print("cover while a call rings:", "visible" if overlay_up() else "hidden")
+        if overlay_up():
+            sys.exit("cover is over an incoming call")
+        adb("emu", "gsm", "cancel", "5551234", check=False)
+        time.sleep(6)
+        print("cover after the call:", "visible" if overlay_up() else "hidden")
+        if not overlay_up():
+            sys.exit("cover did not come back after the call")
+    else:
+        print("emulator has no phone, call check skipped")
+
 # Second time round, to be sure it comes back.
 sleep_wake()
 shot("8_own_lock_again")

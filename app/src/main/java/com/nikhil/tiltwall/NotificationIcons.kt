@@ -1,5 +1,6 @@
 package com.nikhil.tiltwall
 
+import android.app.Notification
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -21,6 +22,7 @@ class NotificationIcons : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         LockState.clearNotifications = null
+        LockState.callNotification = false
         LockState.notifications = emptyList()
         LockState.onNotifications?.invoke()
     }
@@ -32,6 +34,12 @@ class NotificationIcons : NotificationListenerService() {
             // Music players, downloads and the like stay on for ever and are not "new".
             .filter { !it.isOngoing && it.packageName != packageName && seen.add(it.packageName) }
             .mapNotNull { n -> icon(n)?.let { NotifIcon(n.packageName, it) } }
+        val call = all.any { it.notification.category == Notification.CATEGORY_CALL &&
+            (it.isOngoing || it.notification.fullScreenIntent != null) }
+        if (call != LockState.callNotification) {
+            LockState.callNotification = call
+            LockState.onCall?.invoke()
+        }
         LockState.notifications = icons
         LockState.onNotifications?.invoke()
     }
