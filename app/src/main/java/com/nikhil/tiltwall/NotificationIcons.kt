@@ -14,6 +14,7 @@ import android.service.notification.StatusBarNotification
  */
 class NotificationIcons : NotificationListenerService() {
     override fun onListenerConnected() {
+        LockState.listening = true
         LockState.clearNotifications = { runCatching { cancelAllNotifications() } }
         refresh()
     }
@@ -22,6 +23,7 @@ class NotificationIcons : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         LockState.clearNotifications = null
+        LockState.listening = false
         LockState.callNotification = false
         LockState.notifications = emptyList()
         LockState.onNotifications?.invoke()

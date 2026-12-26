@@ -43,6 +43,8 @@ object LockState {
     var onNotifications: (() -> Unit)? = null
     /** A call is ringing or going on, as seen in the notifications. */
     var callNotification = false
+    /** The notification listener is connected, so [callNotification] can be trusted. */
+    var listening = false
     var onCall: (() -> Unit)? = null
     /** Switches the accessibility service off, for paying with apps that refuse to work while it is on. */
     var disableCover: (() -> Unit)? = null
@@ -62,6 +64,7 @@ class LockOverlayService : AccessibilityService() {
     private var shown = false
     private var atPin = false
     private var callUiUntil = 0L
+    private var callUiSeenAt = 0L
     private var ticks = 0
     private val handler = Handler(Looper.getMainLooper())
 
@@ -154,7 +157,10 @@ class LockOverlayService : AccessibilityService() {
         store = Store(this)
         LockState.connected = true
         LockState.disableCover = { disableSelf() }
-        LockState.onCall = { if (screenOn) { if (callOrAlarm()) makeWayForCall() else callWait.run() } }
+        LockState.onCall = {
+            if (!LockState.callNotification && LockState.listening) callUiUntil = 0
+            if (screenOn) { if (callOrAlarm()) makeWayForCall() else callWait.run() }
+        }
         LockState.onNotifications = { if (shown) view?.draw() else if (screenOn) ensureCover() }
         registerReceiver(events, IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
@@ -189,9 +195,16 @@ class LockOverlayService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val pkg = event?.packageName?.toString()
         if (pkg != null && isCallUi(pkg)) {
-            callUiUntil = SystemClock.uptimeMillis() + 90_000
+            callUiSeenAt = SystemClock.uptimeMillis()
+            callUiUntil = callUiSeenAt + 35_000
             if (shown) makeWayForCall()
             return
+        }
+        // With the notification listener on, the call notification says when the call is over.
+        if (callUiUntil > 0 && LockState.listening && !LockState.callNotification &&
+            SystemClock.uptimeMillis() - callUiSeenAt > 2000 && getSystemService(AudioManager::class.java).mode == AudioManager.MODE_NORMAL) {
+            callUiUntil = 0
+            callWait.run()
         }
         if (!store.onlyAppClock || !atPin || !screenOn) return
         Log.d("LockOverlay", "event=${event?.eventType} package=${event?.packageName} class=${event?.className} keyguard=${keyguard.isKeyguardLocked}")

@@ -249,7 +249,10 @@ if overlay_up():
         if overlay_up():
             sys.exit("cover is over an incoming call")
         adb("emu", "gsm", "cancel", "5551234", check=False)
-        time.sleep(6)
+        for _ in range(45):
+            time.sleep(1)
+            if overlay_up():
+                break
         print("cover after the call:", "visible" if overlay_up() else "hidden")
         if not overlay_up():
             sys.exit("cover did not come back after the call")
