@@ -283,14 +283,17 @@ folder = adb("shell", "run-as", PKG, "sh", "-c", "'ls -d files/vid_*'").strip().
 for k in range(36):
     adb("push", f"vframes/c{k:04d}.png", f"/data/local/tmp/c{k:04d}.png")
     adb("shell", "run-as", PKG, "cp", f"/data/local/tmp/c{k:04d}.png", f"{folder}/c{k:04d}.png")
-adb("shell", "am", "start", "-W", "-n", f"{PKG}/.MainActivity")
+# A fresh task: the Settings page opened earlier still sits in the app's old one.
+adb("shell", "am", "start", "-W", "-f", "0x10008000", "-n", f"{PKG}/.MainActivity")
 time.sleep(3)
+tap("Photos")  # proves it is the app on screen
 adb("shell", "input", "tap", "540", "500")  # hide the panel
 shot("80_video_a", 1)
 shot("81_video_b", 1)
 a, b = Image.open("shots/80_video_a.png").convert("RGB"), Image.open("shots/81_video_b.png").convert("RGB")
 from PIL import ImageChops
-if ImageChops.difference(a, b).getbbox() is None:
+area = (0, 300, a.width, 1500)  # below the status bar, above the clock-less bottom
+if ImageChops.difference(a.crop(area), b.crop(area)).getbbox() is None:
     sys.exit("video did not move")
 print("video plays: pictures differ between two moments")
 
