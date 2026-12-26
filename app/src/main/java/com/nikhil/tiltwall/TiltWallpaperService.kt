@@ -46,6 +46,7 @@ class TiltWallpaperService : WallpaperService() {
                 if (locked && power.isInteractive && !LockState.overlayShowing) {
                     if (!isPreview) diag.mark("wallpaper")
                     changer.start()
+                    playVideo()
                 } else changer.stop()
                 if (locked && power.isInteractive) handler.postDelayed(this, if (LockState.overlayShowing) 500 else 150)
             }
@@ -65,6 +66,23 @@ class TiltWallpaperService : WallpaperService() {
             }
         }
 
+        private var videoOn = false
+        private val video = object : Runnable {
+            override fun run() {
+                val delay = renderer.playDelay()
+                if (!(locked && power.isInteractive && width > 0 && !LockState.overlayShowing) || delay == 0L) {
+                    videoOn = false
+                    return
+                }
+                draw()
+                handler.postDelayed(this, delay)
+            }
+        }
+
+        private fun playVideo() {
+            if (!videoOn && renderer.playDelay() > 0) { videoOn = true; handler.post(video) }
+        }
+
         private fun look() {
             handler.removeCallbacks(watch)
             watch.run()
@@ -72,6 +90,8 @@ class TiltWallpaperService : WallpaperService() {
         }
 
         private fun rest() {
+            handler.removeCallbacks(video)
+            videoOn = false
             handler.removeCallbacks(watch)
             changer.stop()
             change.stop()

@@ -72,7 +72,7 @@ class LockOverlayService : AccessibilityService() {
 
     private val toPin = Runnable {
         atPin = true
-        changer?.stop()
+        quiet()
         update(params(visible = false, touchable = false, watchOutside = true))
         shown = false
         LockState.overlayShowing = false
@@ -200,6 +200,12 @@ class LockOverlayService : AccessibilityService() {
         super.onDestroy()
     }
 
+    /** No more tilt readings and no video frames: used whenever the cover is not being looked at. */
+    private fun quiet() {
+        changer?.stop()
+        view?.play(false)
+    }
+
     private fun callOrAlarm(): Boolean {
         val audio = getSystemService(AudioManager::class.java)
         return audio.mode != AudioManager.MODE_NORMAL ||
@@ -269,7 +275,7 @@ class LockOverlayService : AccessibilityService() {
         atPin = false
         handler.removeCallbacks(keyguardCheck)
         handler.removeCallbacks(toPin)
-        changer?.stop()
+        quiet()
         shown = true
         LockState.overlayShowing = true
         surface.settle()
@@ -286,6 +292,7 @@ class LockOverlayService : AccessibilityService() {
         LockDiag(this).mark("overlay")
         view?.charge()
         changer?.start()
+        view?.play(true)
         handler.removeCallbacks(watch)
         handler.post(watch)
     }
@@ -293,7 +300,7 @@ class LockOverlayService : AccessibilityService() {
     private fun hide() {
         handler.removeCallbacks(watch)
         handler.removeCallbacks(keyguardCheck)
-        changer?.stop()
+        quiet()
         shown = false
         LockState.overlayShowing = false
         update(params(false))
@@ -309,7 +316,7 @@ class LockOverlayService : AccessibilityService() {
 
     private fun swipedUp() {
         if (!keyguard.isKeyguardLocked) return unlocked()
-        changer?.stop()
+        quiet()
         // Make the existing accessibility window transparent before forwarding swipe.
         update(params(visible = false, touchable = false))
         shown = false

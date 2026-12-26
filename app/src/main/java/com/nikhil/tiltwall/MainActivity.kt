@@ -87,6 +87,11 @@ class MainActivity : Activity() {
         setContentView(root)
         gestures()
         show(PHOTOS)
+        // A video shared to TiltWall from the gallery goes straight in.
+        if (intent.action == Intent.ACTION_SEND) {
+            @Suppress("DEPRECATION")
+            (intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))?.let { addMedia(listOf(it), PICK_LOCK, intent.type) }
+        }
     }
 
     private fun show(index: Int) {
@@ -116,7 +121,7 @@ class MainActivity : Activity() {
 
     private fun photosTab() {
         val cells = store.ids.mapIndexed { i, id ->
-            thumbnail(store.photo(id), i == store.current, { view.stopChange(); store.current = i; refresh() },
+            thumbnail(store.photo(id), store.videoFrames(id) > 1, i == store.current, { view.stopChange(); store.current = i; refresh() },
                 { view.stopChange(); store.remove(id); refresh() })
         }.toMutableList()
         cells.add(0, addTile { pick(PICK_LOCK, true) })
@@ -136,7 +141,7 @@ class MainActivity : Activity() {
             },
             Ui.chip(this, "Reset position", false) { store.setTransform(id, 1f, 0f, 0f); view.invalidate(); refresh() },
             Ui.chip(this, "Depth effect", store.depth) { store.depth = !store.depth; refresh() })
-        if (store.ids.any { !store.cutout(it).exists() }) actions.add(Ui.chip(this, "Depth retry", false) { segment() })
+        if (store.ids.any { !store.cutout(it).exists() || (store.videoFrames(it) > 1 && !store.frameCut(it, store.videoFrames(it) - 1).exists()) }) actions.add(Ui.chip(this, "Depth retry", false) { segment() })
         body.addView(Ui.row(this, actions))
     }
 
@@ -266,7 +271,7 @@ class MainActivity : Activity() {
         body.addView(Ui.row(this, items))
     }
 
-    private fun thumbnail(file: File, selected: Boolean, open: () -> Unit, remove: () -> Unit): View {
+    private fun thumbnail(file: File, video: Boolean, selected: Boolean, open: () -> Unit, remove: () -> Unit): View {
         val cell = FrameLayout(this)
         val image = ImageView(this).apply {
             setImageBitmap(small(file))
@@ -278,6 +283,14 @@ class MainActivity : Activity() {
         if (selected) cell.addView(View(this).apply {
             background = Ui.shape(0, dp(14).toFloat(), dp(3), Ui.ACCENT)
         }, FrameLayout.LayoutParams(dp(64), dp(104)))
+        if (video) cell.addView(TextView(this).apply {
+            text = "▶ video"
+            textSize = 10f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = Ui.shape(0xAA000000.toInt(), dp(8).toFloat())
+            setPadding(dp(4), 0, dp(4), 0)
+        }, FrameLayout.LayoutParams(-2, dp(18), Gravity.BOTTOM or Gravity.START).apply { setMargins(dp(4), 0, 0, dp(4)) })
         cell.addView(TextView(this).apply {
             text = "✕"
             textSize = 11f
@@ -392,7 +405,8 @@ class MainActivity : Activity() {
     private fun pick(request: Int, many: Boolean) {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE)
-            .setType("image/*")
+            .setType("*/*")
+            .putExtra(Intent.EXTRA_MIME_TYPES, if (request == PICK_LOCK) arrayOf("image/*", "video/*") else arrayOf("image/*"))
             .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, many)
         startActivityForResult(intent, request)
     }
@@ -403,16 +417,30 @@ class MainActivity : Activity() {
         val clip = data.clipData
         val uris = if (clip != null) (0 until clip.itemCount).map { clip.getItemAt(it).uri } else listOfNotNull(data.data)
         if (uris.isEmpty()) return
+        addMedia(uris, requestCode, null)
+    }
+
+    private fun addMedia(uris: List<Uri>, request: Int, typeHint: String?) {
         message = "Photos load avuthunnayi..."
         refresh()
         Thread {
-            val ok = if (requestCode == PICK_HOME) store.setHomePhoto(uris[0])
-                else store.addPhotos(uris) { n -> runOnUiThread { message = "Photos load: $n/${uris.size}"; refresh() } } > 0
+            var ok = false
+            if (request == PICK_HOME) ok = store.setHomePhoto(uris[0])
+            else {
+                val (videos, photos) = uris.partition { (contentResolver.getType(it) ?: typeHint)?.startsWith("video/") == true }
+                if (photos.isNotEmpty()) ok = store.addPhotos(photos) { n -> runOnUiThread { message = "Photos load: $n/${photos.size}"; refresh() } } > 0
+                videos.forEach { uri ->
+                    val id = VideoImport.add(this, store, uri) { n, total ->
+                        runOnUiThread { message = "Video load: $n/$total"; refresh() }
+                    }
+                    if (id != null) ok = true
+                }
+            }
             runOnUiThread {
-                message = if (ok) "" else "Photo open avvaledu, malli try cheyyi"
+                message = if (ok) "" else "Photo/video open avvaledu, malli try cheyyi"
                 changed()
                 refresh()
-                if (ok && requestCode == PICK_LOCK) segment()
+                if (ok && request == PICK_LOCK) segment()
             }
         }.start()
     }
@@ -424,9 +452,16 @@ class MainActivity : Activity() {
         message = "Subject cut chesthundi..."
         refresh()
         Segmenter(this, store).run { failed ->
-            message = if (failed == 0) "" else "$failed photos ki depth raaledu. Internet on chesi 'Depth retry' nokku."
-            changed()
-            refresh()
+            Thread {
+                val videoFailed = VideoImport.cutOut(this, store) { n, total ->
+                    runOnUiThread { message = "Video depth: $n/$total (konchem sepu)"; refresh() }
+                }
+                runOnUiThread {
+                    message = if (failed + videoFailed == 0) "" else "Konni ki depth raaledu. Internet on chesi 'Depth retry' nokku."
+                    changed()
+                    refresh()
+                }
+            }.start()
         }
     }
 

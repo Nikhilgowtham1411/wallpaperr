@@ -57,7 +57,50 @@ class Renderer(private val context: Context, private val store: Store) {
         face
     }
 
+    /** Time of the picture being drawn, so every layer of it uses the same video frame. */
+    private var now = 0L
+    private val frames = LruCache<String, Layers>(8)
+    private val lastFrame = java.util.concurrent.ConcurrentHashMap<String, Layers>()
+    private val loading = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    /** Milliseconds between pictures while a video is on show, 0 when the picture is still. */
+    fun playDelay(): Long {
+        val id = store.ids.getOrNull(store.current) ?: return 0
+        return if (store.videoFrames(id) > 1) 1000L / store.videoFps(id) else 0
+    }
+
+    private fun stepOf(id: String) = now * store.videoFps(id) / 1000
+
+    private fun loadFrame(id: String, i: Int): Layers? {
+        val photo = decode(store.frameFile(id, i).path) ?: return null
+        val cut = store.frameCut(id, i)
+        return Layers(photo, if (cut.exists()) decode(cut.path) else null, 1L)
+    }
+
+    /** Starts decoding the next few pictures of a video in the background. */
+    private fun ahead(id: String, step: Long) {
+        val n = store.videoFrames(id)
+        for (k in 0L..3L) {
+            val i = Store.pingPong(step + k, n)
+            val key = "$id#$i"
+            if (frames.get(key) == null && loading.add(key)) loader.execute {
+                try { loadFrame(id, i)?.let { frames.put(key, it) } } finally { loading.remove(key) }
+            }
+        }
+    }
+
+    private fun videoLayers(id: String, n: Int): Layers? {
+        val step = stepOf(id)
+        val i = Store.pingPong(step, n)
+        ahead(id, step)
+        frames.get("$id#$i")?.let { lastFrame[id] = it; return it }
+        // Not decoded yet: stay on the previous picture rather than stall.
+        return lastFrame[id] ?: loadFrame(id, i)?.also { lastFrame[id] = it; frames.put("$id#$i", it) }
+    }
+
     private fun layers(id: String): Layers? {
+        val n = store.videoFrames(id)
+        if (n > 1) return videoLayers(id, n)
         val cut = store.cutout(id)
         val stamp = cut.lastModified()
         cache.get(id)?.let { if (it.stamp == stamp) return it }
@@ -76,6 +119,7 @@ class Renderer(private val context: Context, private val store: Store) {
 
     /** The lock picture, [progress] -1..1 of the way to the previous or next photo. */
     fun draw(canvas: Canvas, w: Int, h: Int, progress: Float) {
+        now = android.os.SystemClock.uptimeMillis()
         canvas.drawColor(Color.BLACK)
         val ids = store.ids
         if (ids.isEmpty()) {
@@ -197,8 +241,9 @@ class Renderer(private val context: Context, private val store: Store) {
     private fun preload() {
         val ids = store.ids
         if (ids.size < 2) return
-        listOf(1, -1).map { ids[Math.floorMod(store.current + it, ids.size)] }
-            .filter { cache.get(it) == null }
+        val neighbours = listOf(1, -1).map { ids[Math.floorMod(store.current + it, ids.size)] }
+        neighbours.filter { store.videoFrames(it) > 1 }.forEach { ahead(it, stepOf(it)) }
+        neighbours.filter { store.videoFrames(it) == 0 && cache.get(it) == null }
             .forEach { loader.execute { layers(it) } }
     }
 

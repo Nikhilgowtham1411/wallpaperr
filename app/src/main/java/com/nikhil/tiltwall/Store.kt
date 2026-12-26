@@ -58,6 +58,29 @@ class Store(private val context: Context) {
         return minOf(x, y) / maxOf(x, y)
     }
 
+    // A video is kept as a few pictures per second: vid_<id>/f0000.jpg with its subject cut-out
+    // c0000.png beside it, and a "meta" file saying how many and at what speed. photo_<id>.jpg is
+    // its first frame, so lists, fitting and the home picture treat it like any photo.
+    fun videoDir(id: String) = File(context.filesDir, "vid_$id")
+    fun frameFile(id: String, i: Int) = File(videoDir(id), "f%04d.jpg".format(i))
+    fun frameCut(id: String, i: Int) = File(videoDir(id), "c%04d.png".format(i))
+    private val clips = java.util.concurrent.ConcurrentHashMap<String, IntArray>()
+    private fun clip(id: String): IntArray = clips.getOrPut(id) {
+        val parts = try { File(videoDir(id), "meta").readText().trim().split(' ').map { it.toInt() } } catch (e: Exception) { emptyList() }
+        if (parts.size == 2) intArrayOf(parts[0], parts[1]) else intArrayOf(0, 1)
+    }
+
+    /** Number of pictures in a video, 0 for an ordinary photo. */
+    fun videoFrames(id: String) = clip(id)[0]
+    fun videoFps(id: String) = clip(id)[1]
+
+    /** A finished video becomes the picture on show. */
+    fun addVideo(id: String) {
+        clips.remove(id)
+        ids = ids + id
+        current = ids.size - 1
+    }
+
     fun photo(id: String) = File(context.filesDir, "photo_$id.jpg")
     fun cutout(id: String) = File(context.filesDir, "cut_$id.png")
 
@@ -105,6 +128,8 @@ class Store(private val context: Context) {
         current = 0
         photo(id).delete()
         cutout(id).delete()
+        videoDir(id).deleteRecursively()
+        clips.remove(id)
         prefs.edit().remove("z_$id").remove("ox_$id").remove("oy_$id").apply()
     }
 
@@ -134,6 +159,13 @@ class Store(private val context: Context) {
 
     companion object {
         const val MAX_SIDE = 2400
+
+        /** Which picture of a clip that plays forwards and then backwards is up at [step]. */
+        fun pingPong(step: Long, count: Int): Int {
+            if (count < 2) return 0
+            val k = (step % (2L * (count - 1))).toInt()
+            return if (k < count) k else 2 * (count - 1) - k
+        }
 
         fun decode(context: Context, uri: Uri, maxSide: Int): Bitmap =
             ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { d, info, _ ->

@@ -37,6 +37,23 @@ class LockSurface(context: Context, store: Store) : SurfaceView(context), Surfac
     /** True when a tap landed on the button that clears all notifications. */
     fun tappedClear(x: Float, y: Float) = extras.hitsClear(x, y)
 
+    private var playing = false
+    private val loop = object : Runnable {
+        override fun run() {
+            if (!playing || !ready) return
+            draw()
+            val delay = renderer.playDelay()
+            if (delay > 0) postDelayed(this, delay) else playing = false
+        }
+    }
+
+    /** Plays a video while the screen is on; a photo needs no loop. Always stopped when the screen goes off. */
+    fun play(on: Boolean) {
+        removeCallbacks(loop)
+        playing = on && renderer.playDelay() > 0
+        if (playing) post(loop)
+    }
+
     fun settle() {
         change.stop()
         draw()
@@ -67,6 +84,7 @@ class LockSurface(context: Context, store: Store) : SurfaceView(context), Surfac
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         ready = false
+        removeCallbacks(loop)
         android.view.Choreographer.getInstance().removeFrameCallback(frame)
         scheduled = false
         change.stop()

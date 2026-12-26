@@ -252,6 +252,48 @@ shot("9_unlocked_behind", 0)
 if overlay_up():
     sys.exit("own lock screen did not notice the unlock")
 
+# A video shared to the app: imported as pictures, then played with the subject in front of the clock.
+os.makedirs("vframes", exist_ok=True)
+for k in range(36):
+    x = 40 + k * 6
+    frame = Image.new("RGB", (360, 640), (40 + k * 3, 90, 150))
+    cutout = Image.new("RGBA", (360, 640), (0, 0, 0, 0))
+    for image in (frame, cutout):
+        d = ImageDraw.Draw(image)
+        d.ellipse((x, 180, x + 90, 270), fill=(200, 60, 60))
+        d.rounded_rectangle((x - 20, 260, x + 110, 600), 40, fill=(200, 60, 60))
+    frame.save(f"vframes/f{k:04d}.png")
+    cutout.save(f"vframes/c{k:04d}.png")
+subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", "12", "-i", "vframes/f%04d.png",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "12", "clip.mp4"], check=True)
+push("clip.mp4", "clip.mp4")
+adb("shell", "am", "start", "-W", "-a", "android.intent.action.SEND", "-t", "video/mp4", "--eu",
+    "android.intent.extra.STREAM", f"file:///data/user/0/{PKG}/files/clip.mp4", "-n", f"{PKG}/.MainActivity")
+meta = ""
+for _ in range(60):
+    meta = adb("shell", "run-as", PKG, "sh", "-c", "'cat files/vid_*/meta'", check=False).strip()
+    if re.fullmatch(r"\d+ 12", meta):
+        break
+    time.sleep(2)
+print("video import meta:", meta)
+if not re.fullmatch(r"\d+ 12", meta) or int(meta.split()[0]) < 30:
+    sys.exit("video was not imported")
+adb("shell", "am", "force-stop", PKG)
+folder = adb("shell", "run-as", PKG, "sh", "-c", "'ls -d files/vid_*'").strip().split()[0]
+for k in range(36):
+    adb("push", f"vframes/c{k:04d}.png", f"/data/local/tmp/c{k:04d}.png")
+    adb("shell", "run-as", PKG, "cp", f"/data/local/tmp/c{k:04d}.png", f"{folder}/c{k:04d}.png")
+adb("shell", "am", "start", "-W", "-n", f"{PKG}/.MainActivity")
+time.sleep(3)
+adb("shell", "input", "tap", "540", "500")  # hide the panel
+shot("80_video_a", 1)
+shot("81_video_b", 1)
+a, b = Image.open("shots/80_video_a.png").convert("RGB"), Image.open("shots/81_video_b.png").convert("RGB")
+from PIL import ImageChops
+if ImageChops.difference(a, b).getbbox() is None:
+    sys.exit("video did not move")
+print("video plays: pictures differ between two moments")
+
 log = adb("logcat", "-d")
 with open("shots/logcat.txt", "w") as f:
     f.write(log)

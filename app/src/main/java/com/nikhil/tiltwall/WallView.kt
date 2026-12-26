@@ -30,6 +30,9 @@ class WallView(context: Context, val store: Store) : View(context) {
         if (showHome) return renderer.drawHome(canvas, width, height)
         change.draw(renderer, canvas, width, height)
         if (showClockGuide) drawGuide(canvas)
+        // A video on show redraws itself at its own pace.
+        val delay = renderer.playDelay()
+        if (delay > 0) postInvalidateDelayed(delay)
         if (showExtras) {
             extras.draw(canvas, width, height)
             if (extras.animating()) postInvalidateOnAnimation()
